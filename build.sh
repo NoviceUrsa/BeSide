@@ -17,7 +17,15 @@ done
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 
 echo "→ compile"
-swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos13.0" main.swift -o "$APP/Contents/MacOS/BeSide"
+# ARCHS lists the CPU architectures to build (default: this Mac's). release.sh uses arm64.
+ARCHS="${ARCHS:-$(uname -m)}"
+BINS=()
+for a in $ARCHS; do
+  swiftc -O -swift-version 5 -target "$a-apple-macos13.0" main.swift -o "build/BeSide-$a"
+  BINS+=("build/BeSide-$a")
+done
+lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/BeSide"
+rm -f "${BINS[@]}"
 cp Info.plist "$APP/Contents/Info.plist"
 cp -R web "$APP/Contents/Resources/web"
 codesign --force --sign - "$APP"

@@ -8,6 +8,20 @@
   A slide-over side panel for macOS: Telegram, quick notes with live math, clipboard history, and clinical calculators, always one hover or hotkey away.
 </p>
 
+<p align="center">
+  <a href="https://github.com/NoviceUrsa/BeSide/releases/latest"><b>⬇ Download for Mac (Apple silicon)</b></a>
+  &nbsp;·&nbsp; <a href="#install">Install</a>
+  &nbsp;·&nbsp; <a href="#features">Features</a>
+</p>
+
+![BeSide features](docs/images/feature-grid.png)
+
+## Screenshots
+
+![Notes, Clipboard and Calculators modes](docs/images/screenshots.png)
+
+<sub>The screenshots use made-up demo data from <code>docs/demo/</code>.</sub>
+
 ---
 
 ## Features
@@ -68,13 +82,30 @@
 ---
 
 ## Requirements
-- macOS 13 Ventura or later (Apple silicon or Intel)
-- Xcode Command Line Tools, which provide `swiftc`, `iconutil` and `codesign`:
-  ```bash
-  xcode-select --install
-  ```
+- A Mac with **Apple silicon** (M1 or later). Intel Macs are not supported.
+- macOS 13 Ventura or later.
 
 ## Install
+
+### Option 1: download the app
+1. Download **BeSide-2.0.dmg** from the [latest release](https://github.com/NoviceUrsa/BeSide/releases/latest).
+2. Open the .dmg and drag **BeSide** into **Applications**.
+3. Open BeSide from Applications. Look for its icon in the menu bar.
+
+**If macOS says BeSide can't be opened:** BeSide isn't notarized by Apple yet, so macOS blocks the first launch of the downloaded copy. Either:
+- open **System Settings › Privacy & Security**, scroll down, click **Open Anyway** next to the BeSide message, then confirm; or
+- in Terminal, run:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/BeSide.app
+  ```
+
+You only need to do this once.
+
+### Option 2: build from source
+Needs the Xcode Command Line Tools, which provide `swiftc`, `iconutil` and `codesign`:
+```bash
+xcode-select --install
+```
 
 ```bash
 git clone https://github.com/NoviceUrsa/BeSide.git
@@ -87,9 +118,7 @@ cd BeSide
 2. Copies it to `~/Applications/BeSide.app`.
 3. Launches it.
 
-Look for the BeSide icon in the menu bar.
-
-To build without installing, run `./build.sh`.
+A copy you build yourself opens without the Gatekeeper warning. To build without installing, run `./build.sh`. To make the release .dmg, run `./release.sh`; it is written to `dist/`.
 
 ### First run
 1. **Telegram:** press ⌘1 and sign in with the QR code or your phone number.
@@ -97,20 +126,20 @@ To build without installing, run `./build.sh`.
    - BeSide offers an **Allow** button the first time you paste.
    - You can also turn it on in System Settings › Privacy & Security › Accessibility.
    - Without it, the card is only copied.
-3. **Gatekeeper:** the app is built on your own Mac, so it normally opens without a warning. If macOS blocks it, right-click the app › Open.
 
 ### Update
-```bash
-cd BeSide
-git pull
-./install.sh
-```
-Your notes, clipboard, settings and Telegram login are kept.
+- **Downloaded app:** download the new .dmg and drag BeSide into Applications again. Choose **Replace** when asked.
+- **Built from source:** run
+  ```bash
+  cd BeSide && git pull && ./install.sh
+  ```
+
+Either way, your notes, clipboard, settings and Telegram login are kept.
 
 ### Uninstall
 ```bash
 pkill -x BeSide
-rm -rf ~/Applications/BeSide.app
+rm -rf /Applications/BeSide.app ~/Applications/BeSide.app
 # optional: remove data and settings
 rm -rf ~/Library/Application\ Support/BeSide ~/Library/WebKit/com.beaburgonio.beside
 defaults delete com.beaburgonio.beside
@@ -152,7 +181,8 @@ The only network requests besides Telegram are:
 | `main.swift` | Native app: panel, edge-hover detection, hotkeys, menu-bar item, settings, clipboard watcher, OCR, `spn://` scheme and bridge |
 | `web/` | Notes, Clipboard and Calculators UI (vanilla JS/CSS) |
 | `make_icon.swift` | Draws the app icon |
-| `build.sh` / `install.sh` | Build and install scripts |
+| `build.sh` / `install.sh` / `release.sh` | Build, install, and package the release .dmg |
+| `docs/` | README images. `docs/src/` holds their HTML sources, `docs/demo/` the demo data, and `render_html.swift` renders a page to PNG |
 | `test_math.js` / `test_calc.js` | Tests for the notes math engine and the calculators. Run with `node test_math.js && node test_calc.js` |
 | `shot.swift` | Offscreen screenshot harness for the web UI |
 

@@ -1,0 +1,10 @@
+{"folders":[{"id":"f1","name":"Notes","order":0,"pinned":false},{"id":"f2","name":"Ward","order":1,"pinned":false}],
+"notes":[
+{"id":"n1","folderId":"f1","order":0,"pinned":true,"color":"blue","folded":false,"mono":false,"created":1765500000000,"updated":1765580000000,
+"text":"# December budget\nrent = 18,000\nfood = 9,500\ntransport = 2,400\nsubscriptions = 1,250\nsum\n\n20% of 31,150\n$120 to PHP\n5 km to mi\n\n- [x] Pay electric bill\n- [ ] Renew gym\n\ntimer 25m"},
+{"id":"n2","folderId":"f1","order":1,"pinned":false,"color":"green","folded":false,"mono":false,"created":1765500000000,"updated":1765570000000,
+"text":"Reading list\n- [x] Sepsis-3 definitions\n- [ ] CKD-EPI 2021 paper\n- [ ] PLASMIC validation"},
+{"id":"n3","folderId":"f1","order":2,"pinned":false,"color":"none","folded":false,"mono":false,"created":1765500000000,"updated":1765560000000,
+"text":"Drip math\n4 mg / 250 mL\n10 mL/h"}
+],
+"ui":{"folderId":"f1","view":"focus","focusId":"n1","theme":"glass","font":"sans","translucent":true}}

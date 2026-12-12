@@ -1,0 +1,14 @@
+{"version":1,
+"items":[
+{"id":"c1","kind":"text","text":"Admitting Dx: Community-acquired pneumonia, high risk\nPlan: Ceftriaxone 2 g IV OD + Azithromycin 500 mg PO OD","at":1765580400000,"app":"Notes"},
+{"id":"c2","kind":"link","text":"https://pubmed.ncbi.nlm.nih.gov/28259613/","at":1765580300000,"app":"Safari","meta":{"title":"PLASMIC score: derivation and external validation"}},
+{"id":"c3","kind":"color","text":"#1b2a5c","at":1765580200000,"app":"Figma"},
+{"id":"c4","kind":"text","text":"function sum(a, b) {\n  return a + b;\n}","at":1765580100000,"app":"Visual Studio Code"},
+{"id":"c5","kind":"link","text":"https://github.com/NoviceUrsa/BeSide","at":1765580000000,"app":"Safari","meta":{"title":"NoviceUrsa/BeSide"}},
+{"id":"c6","kind":"text","text":"Thank you po!","at":1765579900000,"app":"Telegram"},
+{"id":"c7","kind":"color","text":"#2fb14d","at":1765579800000,"app":"Figma"},
+{"id":"c8","kind":"text","text":"Ca 1.95 (cCa 2.23) Alb 26","at":1765579700000,"app":"BeSide"}
+],
+"boards":[{"id":"b1","name":"Snippets","color":"blue","items":[{"id":"s1","kind":"text","title":"Today’s date","text":"{date}","at":1765500000000}]}],
+"ui":{"filter":"all","board":null},
+"settings":{"limit":2000,"plainDefault":false,"linkPreviews":false}}

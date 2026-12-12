@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BeSide feature grid</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2b2bd2}a:hover{color:#1d1da8}
+</style>
+<style>html,body{margin:0;background:#e8e8ec}</style>
+</head>
+<body>
+<div style="width: 1600px; height: 900px; box-sizing: border-box; padding: 24px; background: #e8e8ec; font-family: Inter, system-ui, sans-serif; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 16px; grid-template-areas: 'panel modes modes tele math math' 'panel theme hero hero calc abg' 'clip clip hero hero calc press' 'clip clip hover pin chart ocr'">
+
+<section style="grid-area: panel; background: #fff; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 18px 20px">
+<div style="width: 100%; flex: 1; border-radius: 16px; background: #dfe3ea; position: relative; overflow: hidden">
+<div style="position: absolute; left: 12px; top: 16px; width: 56%; height: 40%; background: #fff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08)"></div>
+<div style="position: absolute; left: 22px; top: 54%; width: 44%; height: 30%; background: #f2f3f7; border-radius: 8px"></div>
+<div style="position: absolute; right: 6px; top: 8px; bottom: 8px; width: 46%; box-sizing: border-box; background: rgba(255,255,255,.9); border: 1px solid rgba(0,0,0,.08); border-radius: 12px; box-shadow: -8px 0 22px rgba(30,30,110,.22); padding: 8px; display: flex; flex-direction: column; gap: 7px">
+<div style="display: flex; gap: 3px; background: rgba(0,0,0,.06); border-radius: 6px; padding: 2px"><div style="flex: 1; height: 9px; background: #fff; border-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.15)"></div><div style="flex: 1; height: 9px"></div><div style="flex: 1; height: 9px"></div><div style="flex: 1; height: 9px"></div></div>
+<div style="height: 6px; width: 80%; background: #d5d8e0; border-radius: 3px"></div>
+<div style="display: flex; justify-content: space-between; align-items: center"><div style="height: 6px; width: 50%; background: #d5d8e0; border-radius: 3px"></div><div style="height: 9px; width: 28%; background: rgba(43,43,210,.18); border-radius: 4px"></div></div>
+<div style="display: flex; justify-content: space-between; align-items: center"><div style="height: 6px; width: 40%; background: #d5d8e0; border-radius: 3px"></div><div style="height: 9px; width: 24%; background: rgba(43,43,210,.18); border-radius: 4px"></div></div>
+<div style="height: 6px; width: 64%; background: #d5d8e0; border-radius: 3px"></div>
+<div style="height: 6px; width: 46%; background: rgba(15,138,69,.45); border-radius: 3px"></div>
+</div>
+<svg aria-hidden="true" viewBox="0 0 24 24" style="position: absolute; right: 50%; top: 50%; width: 26px; height: 26px; margin-right: 4px; color: #2b2bd2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+</div>
+<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f; text-align: center; line-height: 1.25">Slides in from<br>the screen edge</p>
+</section>
+
+<section style="grid-area: modes; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 18px">
+<div style="display: flex; background: #ececef; border-radius: 12px; padding: 4px; gap: 4px; width: 94%; box-sizing: border-box">
+<div style="flex: 1; background: #fff; border-radius: 9px; box-shadow: 0 1px 3px rgba(0,0,0,.14); padding: 11px 0; text-align: center; font-size: 14px; font-weight: 600; color: #1d1d1f; white-space: nowrap">Telegram <span style="color: #8a8a8e; font-size: 11px; font-weight: 500">⌘1</span></div>
+<div style="flex: 1; padding: 11px 0; text-align: center; font-size: 14px; font-weight: 500; color: #6e6e73; white-space: nowrap">Notes <span style="font-size: 11px">⌘2</span></div>
+<div style="flex: 1; padding: 11px 0; text-align: center; font-size: 14px; font-weight: 500; color: #6e6e73; white-space: nowrap">Clipboard <span style="font-size: 11px">⌘3</span></div>
+<div style="flex: 1.15; padding: 11px 0; text-align: center; font-size: 14px; font-weight: 500; color: #6e6e73; white-space: nowrap">Calculators <span style="font-size: 11px">⌘4</span></div>
+</div>
+<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Four modes, one panel</p>
+</section>
+
+<section style="grid-area: tele; background: #fff; border-radius: 26px; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 18px">
+<div style="align-self: flex-start; max-width: 88%; background: #ececef; color: #1d1d1f; font-size: 13px; line-height: 1.35; padding: 8px 12px; border-radius: 16px 16px 16px 5px">Bed 516 for repeat ABG po</div>
+<div style="align-self: flex-end; max-width: 80%; background: #2b2bd2; color: #fff; font-size: 13px; line-height: 1.35; padding: 8px 12px; border-radius: 16px 16px 5px 16px">Noted, thank you!</div>
+<p style="margin: 6px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f; text-align: center">Telegram on the side</p>
+</section>
+
+<section style="grid-area: math; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 18px 26px">
+<div style="width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 30px; font-size: 15px; color: #1d1d1f">
+<div style="display: flex; justify-content: space-between; align-items: center">rent = 25,000<span style="background: rgba(43,43,210,.1); color: #2b2bd2; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">25,000</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center">20% of 1,500<span style="background: rgba(43,43,210,.1); color: #2b2bd2; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">300</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center">5 km to mi<span style="background: rgba(43,43,210,.1); color: #2b2bd2; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">3.1069 mi</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="color: #0f8a45; font-weight: 500">timer 25m</span><span style="background: rgba(15,138,69,.12); color: #0f7a3d; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">▶ 25:00</span></div>
+<div style="display: flex; align-items: center; gap: 8px"><span style="color: #2b2bd2">- [x]</span><span style="color: #8a8a8e; text-decoration: line-through">Repeat CBG</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center"><span style="color: #0f8a45; font-weight: 500">sum</span><span style="background: rgba(43,43,210,.1); color: #2b2bd2; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">430</span></div>
+</div>
+<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Live math, checklists &amp; timers in Notes</p>
+</section>
+
+<section style="grid-area: theme; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 18px">
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<div style="width: 42px; height: 42px; border-radius: 11px; background: #fbf8f1; color: #2b2a27; border: 1px solid rgba(0,0,0,.08); display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
+<div style="width: 42px; height: 42px; border-radius: 11px; background: #2b2bd2 radial-gradient(rgba(255,255,255,.32) 1px, transparent 1.4px) 0 0 / 5px 5px; color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
+<div style="width: 42px; height: 42px; border-radius: 11px; background: #121528; color: #d7dcff; display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
+<div style="width: 42px; height: 42px; border-radius: 11px; background: #eaf8f1; color: #1f3d33; border: 1px solid rgba(0,0,0,.06); display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
+<div style="width: 42px; height: 42px; border-radius: 11px; background: #fbfaf6 linear-gradient(rgba(70,120,200,.25) 1px, transparent 1px) 0 0 / 8px 8px; color: #2b2a27; border: 1px solid rgba(0,0,0,.08); display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
+<div style="width: 42px; height: 42px; border-radius: 11px; background: #282a36; color: #f8f8f2; display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
+<div style="width: 42px; height: 42px; border-radius: 11px; background: #f3e9d6; color: #4a3b28; display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
+<div style="width: 42px; height: 42px; border-radius: 11px; background: #0a0f0a; color: #3dff7a; display: grid; place-items: center; font-size: 13px; font-weight: 600; font-family: 'JetBrains Mono', monospace">Aa</div>
+</div>
+<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">15 note themes</p>
+</section>
+
+<section style="grid-area: hero; background: #2b2bd2; border-radius: 26px; position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px">
+<div aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.6) 1.5px, transparent 2px); background-size: 9px 9px; -webkit-mask-image: radial-gradient(circle at 88% 16%, #000 0%, rgba(0,0,0,.5) 22%, transparent 48%); mask-image: radial-gradient(circle at 88% 16%, #000 0%, rgba(0,0,0,.5) 22%, transparent 48%)"></div>
+<div aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.45) 1.2px, transparent 1.7px); background-size: 7px 7px; -webkit-mask-image: radial-gradient(ellipse at 8% 96%, #000 0%, transparent 42%); mask-image: radial-gradient(ellipse at 8% 96%, #000 0%, transparent 42%)"></div>
+<svg aria-hidden="true" viewBox="0 0 500 420" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M310 0 C 360 150, 470 190, 500 330 L 500 0 Z" fill="rgba(255,255,255,.09)"/><path d="M0 300 C 120 280, 190 360, 230 420 L 0 420 Z" fill="rgba(10,10,90,.22)"/></svg>
+<h1 style="position: relative; margin: 0; font-size: 78px; font-weight: 700; letter-spacing: -0.035em; color: #fff; line-height: 1">BeSide</h1>
+<p style="position: relative; margin: 0; font-size: 16px; font-weight: 500; color: rgba(255,255,255,.9); letter-spacing: .01em">Telegram · Notes · Clipboard · Calculators</p>
+<p style="position: relative; margin: 0; font-size: 13px; font-weight: 500; color: rgba(255,255,255,.75)">for macOS</p>
+</section>
+
+<section style="grid-area: calc; background: #0c0c0e; border-radius: 26px; display: flex; flex-direction: column; gap: 14px; padding: 14px 14px 18px">
+<div style="position: relative; overflow: hidden; background: #2b2bd2; border-radius: 22px; padding: 16px 16px 18px; color: #fff">
+<div aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.55) 1.2px, transparent 1.7px); background-size: 6px 6px; -webkit-mask-image: radial-gradient(circle at 100% 100%, #000 0%, transparent 60%); mask-image: radial-gradient(circle at 100% 100%, #000 0%, transparent 60%)"></div>
+<div style="position: relative; font-size: 10px; letter-spacing: .1em; font-weight: 600; opacity: .85">CORRECTED CALCIUM</div>
+<div style="position: relative; font-size: 52px; font-weight: 200; letter-spacing: -0.02em; line-height: 1.05; margin-top: 6px">2.23<span style="font-size: 13px; font-weight: 400; margin-left: 6px">mmol/L</span></div>
+<div style="position: relative; display: inline-block; margin-top: 8px; background: rgba(10,10,60,.5); padding: 4px 9px; border-radius: 10px; font-size: 11.5px"><span style="color: #7ef0a6">●</span> Within 2.10–2.60</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<span style="background: #26262b; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">Wells PE</span>
+<span style="background: #857a6e; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">PLASMIC</span>
+<span style="background: #26262b; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">IVC CI</span>
+<span style="background: #26262b; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">SOFA</span>
+<span style="background: #857a6e; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">MELD 3.0</span>
+<span style="background: #26262b; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">eGFR</span>
+</div>
+<p style="margin: auto 0 0; font-size: 17px; font-weight: 600; color: #fff; text-align: center; line-height: 1.25">46 clinical<br>calculators</p>
+</section>
+
+<section style="grid-area: abg; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px">
+<div style="font-size: 40px; font-weight: 300; color: #2b2bd2; letter-spacing: -0.02em; line-height: 1">7.25 <span style="font-size: 13px; font-weight: 500; color: #6e6e73">pH</span></div>
+<div style="font-size: 12.5px; color: #3a3a3c; text-align: center; line-height: 1.4">High anion gap metabolic acidosis · appropriately compensated</div>
+<p style="margin: 8px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f">ABG interpretation</p>
+</section>
+
+<section style="grid-area: press; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px">
+<div style="font-size: 40px; font-weight: 300; color: #1d1d1f; letter-spacing: -0.02em; line-height: 1">0.038 <span style="font-size: 13px; font-weight: 500; color: #6e6e73">mcg/kg/min</span></div>
+<div style="font-size: 12.5px; color: #3a3a3c; text-align: center">Norepinephrine 4 mg/250 mL @ 10 mL/h · 70 kg</div>
+<p style="margin: 8px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f; text-align: center">Pressors in mkm &amp; U/min</p>
+</section>
+
+<section style="grid-area: clip; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 18px">
+<div style="display: flex; gap: 12px">
+<div style="width: 140px; height: 196px; border-radius: 15px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 2px 10px rgba(0,0,0,.14)">
+<div style="background: #1c1c1e; color: #fff; padding: 8px 11px; height: 44px; box-sizing: border-box"><div style="font-size: 13px; font-weight: 700">Text</div><div style="font-size: 10.5px; opacity: .8">2 min ago</div></div>
+<div style="flex: 1; background: #ececee; padding: 9px 11px; font-size: 11.5px; line-height: 1.4; color: #1d1d1f">Admitting Dx: CAP-HR<br>Plan: Ceftriaxone 2 g IV OD</div>
+<div style="background: #fff; padding: 6px 0 8px; font-size: 10.5px; color: #6e6e73; text-align: center">47 characters</div>
+</div>
+<div style="width: 140px; height: 196px; border-radius: 15px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 2px 10px rgba(0,0,0,.14)">
+<div style="background: #2fb14d; color: #fff; padding: 8px 11px; height: 44px; box-sizing: border-box"><div style="font-size: 13px; font-weight: 700">Link</div><div style="font-size: 10.5px; opacity: .85">just now</div></div>
+<div style="flex: 1; background: #e3f5e8; display: grid; place-items: center; font-size: 38px; font-weight: 700; color: rgba(47,177,77,.6)">P</div>
+<div style="background: #fff; padding: 6px 10px 8px"><div style="font-size: 11px; font-weight: 700; color: #1d1d1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">PLASMIC score study</div><div style="font-size: 10px; color: #6e6e73; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">pubmed.ncbi.nlm.nih.gov</div></div>
+</div>
+<div style="width: 140px; height: 196px; border-radius: 15px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 2px 10px rgba(0,0,0,.14)">
+<div style="background: #ff3b30; color: #fff; padding: 8px 11px; height: 44px; box-sizing: border-box"><div style="font-size: 13px; font-weight: 700">Image</div><div style="font-size: 10.5px; opacity: .85">1 hour ago</div></div>
+<div style="flex: 1; position: relative; background: #2b2bd2 radial-gradient(rgba(255,255,255,.5) 1.3px, transparent 1.8px) 0 0 / 7px 7px">
+<div style="position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); background: rgba(0,0,0,.5); color: #fff; font-size: 10px; padding: 2px 7px; border-radius: 6px; white-space: nowrap">1890 × 1890</div>
+</div>
+</div>
+</div>
+<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Clipboard history &amp; pinboards</p>
+</section>
+
+<section style="grid-area: hover; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 18px">
+<div style="display: flex; gap: 8px">
+<div style="width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid #d6d6db; box-shadow: 0 2px 0 #d6d6db; display: grid; place-items: center; font-size: 19px; color: #1d1d1f">⌃</div>
+<div style="width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid #d6d6db; box-shadow: 0 2px 0 #d6d6db; display: grid; place-items: center; font-size: 19px; color: #1d1d1f">⌥</div>
+<div style="width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid #d6d6db; box-shadow: 0 2px 0 #d6d6db; display: grid; place-items: center; font-size: 17px; font-weight: 600; color: #1d1d1f">T</div>
+</div>
+<div style="font-size: 12px; color: #6e6e73">or push the pointer to the edge</div>
+<p style="margin: 4px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Hotkey or hover</p>
+</section>
+
+<section style="grid-area: pin; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 18px">
+<div style="width: 64px; height: 64px; border-radius: 50%; background: #2b2bd2; display: grid; place-items: center">
+<svg aria-hidden="true" viewBox="0 0 24 24" style="width: 30px; height: 30px" fill="#fff" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+</div>
+<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Pin on top</p>
+</section>
+
+<section style="grid-area: chart; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 18px 14px">
+<div style="background: #f2f2f7; border-radius: 10px; padding: 8px 10px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #1d1d1f; white-space: nowrap">Ca 1.95 (cCa 2.23) Alb 26</div>
+<div style="background: #f2f2f7; border-radius: 10px; padding: 8px 10px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #1d1d1f; white-space: nowrap">Crea 150 (eGFR 32)</div>
+<p style="margin: 8px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Copy as a chart line</p>
+</section>
+
+<section style="grid-area: ocr; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 18px">
+<svg aria-hidden="true" viewBox="0 0 64 64" style="width: 64px; height: 64px" fill="none" stroke="#2b2bd2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18V10a4 4 0 0 1 4-4h8M46 6h8a4 4 0 0 1 4 4v8M58 46v8a4 4 0 0 1-4 4h-8M18 58h-8a4 4 0 0 1-4-4v-8"/><path d="M20 24h24M20 32h24M20 40h14"/></svg>
+<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f; text-align: center">Text from screenshots</p>
+</section>
+
+</div>
+</body>
+</html>
