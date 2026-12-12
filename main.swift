@@ -1,0 +1,1770 @@
+// BeSide — a slide-over panel for macOS with three modes:
+//   Telegram (Telegram Web), Notes (Sidenotes/Antinote-style scratchpad) and Clipboard (Paste-style history).
+// Hover the chosen screen edge or press a hotkey and the panel slides over your work.
+// Build: ./build.sh   Install + launch: ./install.sh
+
+import Cocoa
+import WebKit
+import Carbon.HIToolbox
+import ApplicationServices
+import UserNotifications
+import ServiceManagement
+import Vision
+import QuickLookThumbnailing
+
+// MARK: - Config
+
+let telegramURL = URL(string: "https://web.telegram.org/a/")!
+let localURL = URL(string: "spn://app/index.html")!
+let safariUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15"
+let outerRadius: CGFloat = 14
+let innerRadius: CGFloat = 10
+
+enum PanelMode: String, CaseIterable { case telegram, notes, clips, calc }
+enum Edge: String { case left, right }
+enum ShowMode { case hover, sticky }
+
+struct HotkeyPreset { let name: String; let keyCode: UInt32; let mods: UInt32 }
+func hk(_ name: String, _ key: Int, _ mods: Int) -> HotkeyPreset { HotkeyPreset(name: name, keyCode: UInt32(key), mods: UInt32(mods)) }
+let hotkeyPresets: [PanelMode: [HotkeyPreset]] = [
+    .telegram: [hk("⌃⌥T", kVK_ANSI_T, controlKey | optionKey), hk("⌥⇧T", kVK_ANSI_T, optionKey | shiftKey),
+                hk("⌃⌘T", kVK_ANSI_T, controlKey | cmdKey), hk("Off", 0, 0)],
+    .notes:    [hk("⌃⌥N", kVK_ANSI_N, controlKey | optionKey), hk("⌥⇧N", kVK_ANSI_N, optionKey | shiftKey),
+                hk("⌃⌘N", kVK_ANSI_N, controlKey | cmdKey), hk("Off", 0, 0)],
+    .clips:    [hk("⌃⌥V", kVK_ANSI_V, controlKey | optionKey), hk("⇧⌘V", kVK_ANSI_V, shiftKey | cmdKey),
+                hk("⌥⇧V", kVK_ANSI_V, optionKey | shiftKey), hk("Off", 0, 0)],
+    .calc:     [hk("⌃⌥C", kVK_ANSI_C, controlKey | optionKey), hk("⌥⇧C", kVK_ANSI_C, optionKey | shiftKey),
+                hk("⌃⌘C", kVK_ANSI_C, controlKey | cmdKey), hk("Off", 0, 0)],
+]
+let hotkeyIDs: [PanelMode: UInt32] = [.telegram: 1, .notes: 2, .clips: 3, .calc: 4]
+let modeTitles: [PanelMode: String] = [.telegram: "Telegram", .notes: "Notes", .clips: "Clipboard", .calc: "Calculators"]
+let modeIcons = ["paperplane.fill", "note.text", "doc.on.clipboard", "stethoscope"]
+func dataFile(_ name: String) -> String { ["clips", "calc"].contains(name) ? "\(name).json" : "notes.json" }
+let defaultIgnoredApps = ["com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
+                          "com.apple.keychainaccess", "com.apple.Passwords"]
+
+enum Prefs {
+    static let d = UserDefaults.standard
+    private static func num(_ k: String, _ def: Double) -> Double { (d.object(forKey: k) as? NSNumber)?.doubleValue ?? def }
+    static var edge: Edge {
+        get { Edge(rawValue: d.string(forKey: "edge") ?? "right") ?? .right }
+        set { d.set(newValue.rawValue, forKey: "edge") }
+    }
+    static var width: CGFloat {
+        get { CGFloat(num("width", 440)) }
+        set { d.set(Double(newValue), forKey: "width") }
+    }
+    static var heightFraction: CGFloat {
+        get { CGFloat(min(max(num("heightFraction", 1), 0.4), 1)) }
+        set { d.set(Double(newValue), forKey: "heightFraction") }
+    }
+    /// 0 top, 1 center, 2 bottom
+    static var vAlign: Int { get { Int(num("vAlign", 1)) } set { d.set(newValue, forKey: "vAlign") } }
+    /// 0 instant, 1 fast, 2 smooth
+    static var animation: Int { get { Int(num("animation", 1)) } set { d.set(newValue, forKey: "animation") } }
+    static var hoverEnabled: Bool {
+        get { d.object(forKey: "hover") as? Bool ?? true }
+        set { d.set(newValue, forKey: "hover") }
+    }
+    static var pinned: Bool { get { d.bool(forKey: "pinned") } set { d.set(newValue, forKey: "pinned") } }
+    static var barSide: Bool { get { d.bool(forKey: "barSide") } set { d.set(newValue, forKey: "barSide") } }
+    static var barHover: Bool { get { d.bool(forKey: "barHover") } set { d.set(newValue, forKey: "barHover") } }
+    static var borderless: Bool { get { d.bool(forKey: "borderless") } set { d.set(newValue, forKey: "borderless") } }
+    static var mode: PanelMode {
+        get { PanelMode(rawValue: d.string(forKey: "mode") ?? "telegram") ?? .telegram }
+        set { d.set(newValue.rawValue, forKey: "mode") }
+    }
+    static func hotkeyIndex(_ m: PanelMode) -> Int {
+        let key = m == .telegram ? "hotkey" : "hotkey.\(m.rawValue)"
+        return min(max(Int(num(key, 0)), 0), hotkeyPresets[m]!.count - 1)
+    }
+    static func setHotkeyIndex(_ m: PanelMode, _ i: Int) { d.set(i, forKey: m == .telegram ? "hotkey" : "hotkey.\(m.rawValue)") }
+    static func zoom(_ m: PanelMode) -> CGFloat {
+        let z = num(m == .telegram ? "zoom" : "zoom.local", 1); return z > 0 ? CGFloat(z) : 1
+    }
+    static func setZoom(_ m: PanelMode, _ z: CGFloat) { d.set(Double(z), forKey: m == .telegram ? "zoom" : "zoom.local") }
+    static var ignoredApps: [String] {
+        get { d.stringArray(forKey: "ignoredApps") ?? defaultIgnoredApps }
+        set { d.set(newValue, forKey: "ignoredApps") }
+    }
+}
+
+// MARK: - Telegram notification bridge (Telegram Web -> macOS notifications)
+
+let notificationShim = #"""
+(function () {
+  if (window.__tsShim) return; window.__tsShim = true;
+  var seq = 0; window.__tsN = {};
+  function post(title, opts) {
+    var id = String(++seq);
+    try {
+      window.webkit.messageHandlers.notify.postMessage({
+        id: id, title: String(title || 'Telegram'), body: String((opts && opts.body) || '')
+      });
+    } catch (e) {}
+    return id;
+  }
+  try { delete window.PushManager; } catch (e) {}
+  class TSNotification extends EventTarget {
+    constructor(title, opts) {
+      super(); opts = opts || {};
+      this.title = title; this.body = opts.body || ''; this.tag = opts.tag || '';
+      this.icon = opts.icon || ''; this.data = opts.data;
+      this.onclick = null; this.onclose = null; this.onshow = null; this.onerror = null;
+      window.__tsN[post(title, opts)] = this;
+    }
+    close() {}
+    static get permission() { return 'granted'; }
+    static requestPermission(cb) { if (typeof cb === 'function') cb('granted'); return Promise.resolve('granted'); }
+  }
+  TSNotification.maxActions = 0;
+  window.Notification = TSNotification;
+  try {
+    if (window.ServiceWorker && ServiceWorker.prototype.postMessage) {
+      var origPM = ServiceWorker.prototype.postMessage;
+      ServiceWorker.prototype.postMessage = function (m) {
+        try {
+          if (m && typeof m === 'object' && /notification/i.test(String(m.type || '')) && m.payload && m.payload.title)
+            post(m.payload.title, { body: m.payload.body });
+        } catch (e) {}
+        return origPM.apply(this, arguments);
+      };
+    }
+    if (window.ServiceWorkerRegistration) {
+      ServiceWorkerRegistration.prototype.showNotification = function (title, opts) { post(title, opts); return Promise.resolve(); };
+    }
+    if (navigator.permissions && navigator.permissions.query) {
+      var q = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = function (d) {
+        if (d && d.name === 'notifications')
+          return Promise.resolve({ state: 'granted', status: 'granted', onchange: null,
+            addEventListener: function () {}, removeEventListener: function () {} });
+        return q(d);
+      };
+    }
+  } catch (e) {}
+})();
+"""#
+
+// MARK: - Storage (~/Library/Application Support/BeSide)
+
+enum Store {
+    static let dir: URL = {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("BeSide", isDirectory: true)
+        for sub in ["attachments/clips", "backups"] {
+            try? FileManager.default.createDirectory(at: d.appendingPathComponent(sub, isDirectory: true), withIntermediateDirectories: true)
+        }
+        return d
+    }()
+    static var attachments: URL { dir.appendingPathComponent("attachments", isDirectory: true) }
+
+    static func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
+    static func read(_ name: String) -> String? { try? String(contentsOf: file(name), encoding: .utf8) }
+
+    static func write(_ name: String, _ s: String) {
+        guard !s.isEmpty, let data = s.data(using: .utf8) else { return }
+        backupIfNeeded(name)
+        try? data.write(to: file(name), options: .atomic)
+    }
+
+    /// Keeps one copy per day of each data file (30 days).
+    static func backupIfNeeded(_ name: String) {
+        let fm = FileManager.default
+        let src = file(name)
+        guard fm.fileExists(atPath: src.path) else { return }
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        let backups = dir.appendingPathComponent("backups", isDirectory: true)
+        let stem = (name as NSString).deletingPathExtension
+        let target = backups.appendingPathComponent("\(stem)-\(f.string(from: Date())).json")
+        guard !fm.fileExists(atPath: target.path) else { return }
+        try? fm.copyItem(at: src, to: target)
+        if let files = try? fm.contentsOfDirectory(atPath: backups.path).filter({ $0.hasPrefix(stem + "-") }).sorted(),
+           files.count > 30 {
+            for old in files.prefix(files.count - 30) { try? fm.removeItem(at: backups.appendingPathComponent(old)) }
+        }
+    }
+
+    static func decodeDataURL(_ s: String) -> (data: Data, mime: String)? {
+        guard s.hasPrefix("data:"), let comma = s.firstIndex(of: ",") else { return nil }
+        let header = s[s.index(s.startIndex, offsetBy: 5)..<comma]
+        let mime = header.split(separator: ";").first.map(String.init) ?? "image/png"
+        guard let data = Data(base64Encoded: String(s[s.index(after: comma)...]), options: .ignoreUnknownCharacters) else { return nil }
+        return (data, mime)
+    }
+
+    static func saveImage(dataURL: String) -> String? {
+        guard let r = decodeDataURL(dataURL) else { return nil }
+        var ext = String(r.mime.split(separator: "/").last ?? "png")
+        if ext == "jpeg" { ext = "jpg" }
+        let name = UUID().uuidString.prefix(12).lowercased() + "." + ext
+        do { try r.data.write(to: attachments.appendingPathComponent(name)); return "spn://att/\(name)" } catch { return nil }
+    }
+
+    static func saveClipImage(_ img: NSImage) -> String? {
+        guard let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        let name = "clips/" + UUID().uuidString.prefix(12).lowercased() + ".png"
+        do { try png.write(to: attachments.appendingPathComponent(name)); return "spn://att/\(name)" } catch { return nil }
+    }
+
+    /// Maps spn://att/<path> to a file inside the attachments folder (nil if it escapes the folder).
+    static func attachmentFile(for urlString: String) -> URL? {
+        guard let u = URL(string: urlString), u.scheme == "spn", u.host == "att" else { return nil }
+        let f = attachments.appendingPathComponent(String(u.path.dropFirst())).standardizedFileURL
+        return f.path.hasPrefix(attachments.standardizedFileURL.path + "/") ? f : nil
+    }
+
+    static func image(fromDataURL s: String) -> NSImage? { decodeDataURL(s).flatMap { NSImage(data: $0.data) } }
+
+    static func exportToDownloads(name: String, content: String) -> String? {
+        let dl = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        let safe = name.components(separatedBy: CharacterSet(charactersIn: "/:\\?%*|\"<>")).joined(separator: "-")
+        var url = dl.appendingPathComponent(safe.isEmpty ? "Note.txt" : safe)
+        let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+        var i = 1
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = dl.appendingPathComponent(ext.isEmpty ? "\(base) \(i)" : "\(base) \(i).\(ext)"); i += 1
+        }
+        do { try content.write(to: url, atomically: true, encoding: .utf8); return url.path } catch { return nil }
+    }
+}
+
+enum OCR {
+    static func recognize(_ image: NSImage, done: @escaping (String) -> Void) {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { done(""); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let req = VNRecognizeTextRequest()
+            req.recognitionLevel = .accurate
+            req.usesLanguageCorrection = true
+            var text = ""
+            do {
+                try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+                text = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            } catch {}
+            DispatchQueue.main.async { done(text) }
+        }
+    }
+}
+
+enum Rates {
+    /// USD-based exchange rates, cached for 12 hours.
+    static func get(_ done: @escaping (String?) -> Void) {
+        let file = Store.file("rates.json")
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: file.path),
+           let m = attrs[.modificationDate] as? Date, Date().timeIntervalSince(m) < 12 * 3600,
+           let s = try? String(contentsOf: file, encoding: .utf8) { done(s); return }
+        URLSession.shared.dataTask(with: URL(string: "https://open.er-api.com/v6/latest/USD")!) { data, _, _ in
+            DispatchQueue.main.async {
+                if let data = data, let s = String(data: data, encoding: .utf8), s.contains("\"rates\"") {
+                    try? data.write(to: file); done(s)
+                } else {
+                    done(try? String(contentsOf: file, encoding: .utf8))
+                }
+            }
+        }.resume()
+    }
+}
+
+enum AppleNotes {
+    static func add(title: String, text: String) -> String? {
+        func h(_ s: String) -> String {
+            s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+        }
+        var html = "<h1>\(h(title))</h1>"
+        for line in text.components(separatedBy: "\n") { html += line.isEmpty ? "<div><br></div>" : "<div>\(h(line))</div>" }
+        let lit = html.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let src = "tell application \"Notes\"\nmake new note at default folder of default account with properties {body:\"\(lit)\"}\nend tell"
+        var err: NSDictionary?
+        NSAppleScript(source: src)?.executeAndReturnError(&err)
+        if let e = err { return (e[NSAppleScript.errorMessage] as? String) ?? "Apple Notes export failed" }
+        return nil
+    }
+}
+
+/// Title / image / site name of a copied link, for clipboard cards. Skips local and IP-address hosts.
+enum LinkMeta {
+    static func isPrivate(_ host: String) -> Bool {
+        host == "localhost" || host.hasSuffix(".local") || host.range(of: #"^[\d.]+$|:"#, options: .regularExpression) != nil
+    }
+    static func decode(_ s: String) -> String {
+        s.replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'").replacingOccurrences(of: "&#x27;", with: "'")
+            .replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    static func first(_ pattern: String, in html: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let m = re.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let r = Range(m.range(at: 1), in: html) else { return nil }
+        let v = decode(String(html[r]))
+        return v.isEmpty ? nil : v
+    }
+    static func meta(_ key: String, _ html: String) -> String? {
+        let k = NSRegularExpression.escapedPattern(for: key)
+        return first(#"<meta[^>]+(?:property|name)=["']"# + k + #"["'][^>]*content=["']([^"']*)["']"#, in: html)
+            ?? first(#"<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']"# + k + #"["']"#, in: html)
+    }
+    static func fetch(_ s: String, done: @escaping ([String: String]?) -> Void) {
+        guard let u = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), ["http", "https"].contains(u.scheme ?? ""),
+              let host = u.host, !isPrivate(host) else { done(nil); return }
+        var req = URLRequest(url: u, timeoutInterval: 8)
+        req.setValue(safariUA, forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            var out: [String: String] = [:]
+            if let data = data {
+                let chunk = data.prefix(400_000)
+                let html = String(data: chunk, encoding: .utf8) ?? String(data: chunk, encoding: .isoLatin1) ?? ""
+                out["title"] = meta("og:title", html) ?? meta("twitter:title", html) ?? first(#"<title[^>]*>([^<]+)</title>"#, in: html)
+                out["site"] = meta("og:site_name", html)
+                out["desc"] = meta("og:description", html) ?? meta("description", html)
+                if let img = meta("og:image", html) ?? meta("twitter:image", html),
+                   let abs = URL(string: img, relativeTo: resp?.url ?? u)?.absoluteURL, abs.scheme == "https" {
+                    out["image"] = abs.absoluteString
+                }
+            }
+            out = out.filter { !$0.value.isEmpty }
+            DispatchQueue.main.async { done(out.isEmpty ? nil : out) }
+        }.resume()
+    }
+}
+
+// MARK: - spn:// scheme (bundled web app, attachments, app icons)
+
+final class SchemeHandler: NSObject, WKURLSchemeHandler {
+    let appDir = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)
+    var iconCache: [String: Data] = [:]
+
+    var active = Set<ObjectIdentifier>()
+
+    func respond(_ task: WKURLSchemeTask, _ url: URL, _ data: Data?, _ mime: String) {
+        guard active.remove(ObjectIdentifier(task)) != nil else { return }
+        guard let body = data else { task.didFailWithError(URLError(.fileDoesNotExist)); return }
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                   headerFields: ["Content-Type": mime, "Cache-Control": "max-age=3600"])!
+        task.didReceive(resp)
+        task.didReceive(body)
+        task.didFinish()
+    }
+
+    /// QuickLook thumbnail of any file the user copied (images, PDFs, documents…).
+    func thumbnail(_ task: WKURLSchemeTask, _ url: URL) {
+        let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        var path = q.first(where: { $0.name == "p" })?.value ?? ""
+        if let a = q.first(where: { $0.name == "a" })?.value, let f = Store.attachmentFile(for: a) { path = f.path } // our own saved clip images
+        let size = CGFloat(Double(q.first(where: { $0.name == "s" })?.value ?? "") ?? 360)
+        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { respond(task, url, nil, ""); return }
+        let req = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: size, height: size),
+                                               scale: 2, representationTypes: .all)
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { rep, _ in
+            let png = rep.flatMap { NSBitmapImageRep(cgImage: $0.cgImage).representation(using: .png, properties: [:]) }
+            DispatchQueue.main.async { self.respond(task, url, png, "image/png") }
+        }
+    }
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url else { return }
+        active.insert(ObjectIdentifier(task))
+        if url.host == "thumb" { thumbnail(task, url); return }
+        var data: Data?
+        var mime = "application/octet-stream"
+        switch url.host {
+        case "att":
+            if let f = Store.attachmentFile(for: url.absoluteString) { data = try? Data(contentsOf: f); mime = mimeType(f.pathExtension) }
+        case "icon":
+            let bundle = String(url.path.dropFirst())
+            data = iconPNG(bundle); mime = "image/png"
+        default:
+            var path = url.path
+            if path.isEmpty || path == "/" { path = "/index.html" }
+            let f = appDir.appendingPathComponent(String(path.dropFirst())).standardizedFileURL
+            if f.path.hasPrefix(appDir.standardizedFileURL.path) { data = try? Data(contentsOf: f); mime = mimeType(f.pathExtension) }
+        }
+        respond(task, url, data, mime)
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { active.remove(ObjectIdentifier(task)) }
+
+    func iconPNG(_ bundle: String) -> Data? {
+        if let c = iconCache[bundle] { return c }
+        guard !bundle.isEmpty else { return nil }
+        let icon: NSImage
+        if bundle == Bundle.main.bundleIdentifier { icon = NSApp.applicationIconImage }
+        else if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) { icon = NSWorkspace.shared.icon(forFile: appURL.path) }
+        else { return nil }
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        icon.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64))
+        NSGraphicsContext.restoreGraphicsState()
+        let png = rep.representation(using: .png, properties: [:])
+        iconCache[bundle] = png
+        return png
+    }
+
+    func mimeType(_ ext: String) -> String {
+        switch ext.lowercased() {
+        case "html": return "text/html; charset=utf-8"
+        case "js": return "text/javascript; charset=utf-8"
+        case "css": return "text/css; charset=utf-8"
+        case "png": return "image/png"
+        case "jpg", "jpeg": return "image/jpeg"
+        case "gif": return "image/gif"
+        case "webp": return "image/webp"
+        case "heic": return "image/heic"
+        case "svg": return "image/svg+xml"
+        default: return "application/octet-stream"
+        }
+    }
+}
+
+// MARK: - Bridge for the local web app (notes + clipboard)
+
+final class LocalBridge: NSObject, WKScriptMessageHandlerWithReply {
+    weak var app: AppDelegate?
+
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let d = message.body as? [String: Any], let type = d["type"] as? String, let app = app else {
+            replyHandler(nil, "bad message"); return
+        }
+        let str = { (k: String) -> String in d[k] as? String ?? "" }
+        switch type {
+        case "ready": replyHandler(app.localReady(), nil)
+        case "load": replyHandler(Store.read(dataFile(str("name"))), nil)
+        case "save":
+            Store.write(dataFile(str("name")), str("data")); replyHandler(true, nil)
+        case "linkMeta": LinkMeta.fetch(str("url")) { replyHandler($0, nil) }
+        case "notify": app.postNotification(title: str("title"), body: str("body"), info: ["mode": "notes"]); replyHandler(true, nil)
+        case "openURL":
+            if let u = URL(string: str("url")) { NSWorkspace.shared.open(u) }
+            replyHandler(true, nil)
+        case "reveal":
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: str("path"))]); replyHandler(true, nil)
+        case "copy": app.copyText(str("text")); replyHandler(true, nil)
+        case "saveImage": replyHandler(Store.saveImage(dataURL: str("dataURL")), nil)
+        case "deleteAttachment":
+            if let f = Store.attachmentFile(for: str("url")) { try? FileManager.default.removeItem(at: f) }
+            replyHandler(true, nil)
+        case "ocr":
+            if let img = Store.image(fromDataURL: str("dataURL")) { OCR.recognize(img) { replyHandler($0, nil) } } else { replyHandler("", nil) }
+        case "ocrClipboard":
+            if let img = NSPasteboard.general.readObjects(forClasses: [NSImage.self])?.first as? NSImage {
+                OCR.recognize(img) { replyHandler($0, nil) }
+            } else { replyHandler(nil, nil) }
+        case "ocrAttachment":
+            if let f = Store.attachmentFile(for: str("url")), let img = NSImage(contentsOf: f) { OCR.recognize(img) { replyHandler($0, nil) } }
+            else { replyHandler("", nil) }
+        case "exportFile": replyHandler(Store.exportToDownloads(name: str("name"), content: str("content")), nil)
+        case "appleNotes": replyHandler(AppleNotes.add(title: str("title"), text: str("text")), nil)
+        case "rates": Rates.get { replyHandler($0, nil) }
+        case "paste":
+            let item = d["item"] as? [String: Any] ?? [:]
+            replyHandler(app.pasteItem(item, plain: (d["plain"] as? Bool) ?? false, autoPaste: (d["auto"] as? Bool) ?? true), nil)
+        case "axStatus": replyHandler(AXIsProcessTrusted(), nil)
+        case "requestAX":
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            replyHandler(AXIsProcessTrustedWithOptions(opts), nil)
+        case "setIgnored": Prefs.ignoredApps = d["list"] as? [String] ?? defaultIgnoredApps; replyHandler(true, nil)
+        case "hide": app.hide(); replyHandler(true, nil)
+        default: replyHandler(nil, "unknown \(type)")
+        }
+    }
+}
+
+// MARK: - Global hotkeys (Carbon; no Accessibility permission needed)
+
+final class HotKeys {
+    static var shared: HotKeys?
+    var onPress: ((UInt32) -> Void)?
+    private var refs: [UInt32: EventHotKeyRef] = [:]
+    private var handlerRef: EventHandlerRef?
+
+    init() {
+        HotKeys.shared = self
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hkID = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hkID)
+            let id = hkID.id
+            DispatchQueue.main.async { HotKeys.shared?.onPress?(id) }
+            return noErr
+        }, 1, &spec, nil, &handlerRef)
+    }
+
+    @discardableResult
+    func register(id: UInt32, _ p: HotkeyPreset) -> Bool {
+        if let r = refs[id] { UnregisterEventHotKey(r); refs[id] = nil }
+        guard p.mods != 0 else { return true }
+        var ref: EventHotKeyRef?
+        let st = RegisterEventHotKey(p.keyCode, p.mods, EventHotKeyID(signature: OSType(0x53504E4C), id: id),
+                                     GetApplicationEventTarget(), 0, &ref)
+        if st == noErr, let r = ref { refs[id] = r; return true }
+        NSLog("BeSide: hotkey \(p.name) unavailable (\(st))")
+        return false
+    }
+}
+
+// MARK: - Views
+
+final class SlidePanel: NSPanel {
+    var onCommandKey: ((String, Bool) -> Bool)?
+    var onKeyDown: (() -> Void)?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown { onKeyDown?() }
+        super.sendEvent(event)
+    }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.command), !flags.contains(.control), let ch = event.charactersIgnoringModifiers?.lowercased(),
+           onCommandKey?(ch, flags.contains(.shift)) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// Hairline border drawn on top of the glass; never intercepts clicks.
+final class BorderView: NSView {
+    let strength: CGFloat
+    init(radius: CGFloat, strength: CGFloat) {
+        self.strength = strength
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = radius
+        layer?.borderWidth = 1
+        updateColors()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func viewDidChangeEffectiveAppearance() { updateColors() }
+    func updateColors() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let c = dark ? NSColor.white.withAlphaComponent(0.20 * strength) : NSColor.black.withAlphaComponent(0.13 * strength)
+        layer?.borderColor = c.cgColor
+    }
+}
+
+final class ResizeHandle: NSView {
+    var onDrag: ((CGFloat) -> Void)?
+    var onEnd: (() -> Void)?
+    private var lastX: CGFloat = 0
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.cursorUpdate, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+    override func mouseDown(with event: NSEvent) { lastX = NSEvent.mouseLocation.x }
+    override func mouseDragged(with event: NSEvent) {
+        let x = NSEvent.mouseLocation.x
+        onDrag?(x - lastX); lastX = x
+    }
+    override func mouseUp(with event: NSEvent) { onEnd?() }
+}
+
+/// Segmented tabs: a soft rounded track with a white "pill" behind the selected tab. Horizontal (labels) or vertical (icons).
+final class TabBar: NSView {
+    let titles: [String]
+    let icons: [String]
+    var selected = 0 { didSet { if oldValue != selected { layoutItems(animated: true) } } }
+    var vertical = false { didSet { if oldValue != vertical { needsLayout = true } } }
+    var onSelect: ((Int) -> Void)?
+    private let track = CALayer()
+    private let pill = CALayer()
+    private var labels: [NSTextField] = []
+    private var images: [NSImageView] = []
+    private var hints: [NSTextField] = []
+
+    init(titles: [String], icons: [String]) {
+        self.titles = titles
+        self.icons = icons
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.addSublayer(track)
+        layer?.addSublayer(pill)
+        pill.shadowColor = NSColor.black.cgColor
+        pill.shadowOpacity = 0.16
+        pill.shadowRadius = 1.5
+        pill.shadowOffset = CGSize(width: 0, height: 0.5)
+        for (i, t) in titles.enumerated() {
+            let l = NSTextField(labelWithString: t)
+            l.font = .systemFont(ofSize: 12, weight: .medium)
+            l.alignment = .center
+            l.lineBreakMode = .byClipping
+            let iv = NSImageView(image: symbol(icons[i], size: 13))
+            iv.imageScaling = .scaleProportionallyDown
+            let hint = NSTextField(labelWithString: "⌘\(i + 1)")
+            hint.font = .systemFont(ofSize: 9.5, weight: .medium)
+            hint.alignment = .center
+            addSubview(l); addSubview(iv); addSubview(hint)
+            labels.append(l); images.append(iv); hints.append(hint)
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func layout() { super.layout(); layoutItems(animated: false) }
+    override func viewDidChangeEffectiveAppearance() { updateColors() }
+
+    func slot(_ i: Int) -> NSRect {
+        let n = CGFloat(max(titles.count, 1)), pad: CGFloat = 3
+        if vertical {
+            let h = (bounds.height - pad * 2) / n
+            return NSRect(x: pad, y: pad + CGFloat(i) * h, width: bounds.width - pad * 2, height: h)
+        }
+        let w = (bounds.width - pad * 2) / n
+        return NSRect(x: pad + CGFloat(i) * w, y: pad, width: w, height: bounds.height - pad * 2)
+    }
+
+    func layoutItems(animated: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(0.16)
+        track.frame = bounds
+        track.cornerRadius = 9
+        let showText = !vertical && slot(0).width >= 62
+        for i in 0..<titles.count {
+            let r = slot(i)
+            labels[i].isHidden = !showText
+            images[i].isHidden = showText
+            hints[i].sizeToFit()
+            let hw = hints[i].frame.width, hh = hints[i].frame.height
+            if showText {
+                labels[i].sizeToFit()
+                let lw = labels[i].frame.width, h = labels[i].frame.height
+                let fits = lw + hw + 6 <= r.width - 8 // show "⌘1" beside the title only when there is room
+                hints[i].isHidden = !fits
+                if fits {
+                    let x0 = (r.midX - (lw + 4 + hw) / 2).rounded()
+                    labels[i].frame = NSRect(x: x0, y: (r.midY - h / 2).rounded(), width: lw, height: h)
+                    hints[i].frame = NSRect(x: x0 + lw + 4, y: (r.midY - hh / 2).rounded() + 0.5, width: hw, height: hh)
+                } else {
+                    labels[i].frame = NSRect(x: r.minX + 2, y: (r.midY - h / 2).rounded(), width: r.width - 4, height: h)
+                }
+            } else {
+                let room = r.height >= 34
+                hints[i].isHidden = !room
+                images[i].frame = NSRect(x: r.midX - 9, y: r.midY - 9 - (room ? 5 : 0), width: 18, height: 18)
+                hints[i].frame = NSRect(x: r.minX, y: r.midY + 5, width: r.width, height: hh)
+            }
+            labels[i].toolTip = "\(titles[i])  ⌘\(i + 1)"
+            images[i].toolTip = labels[i].toolTip
+        }
+        pill.frame = slot(selected)
+        pill.cornerRadius = 7
+        CATransaction.commit()
+        updateColors()
+    }
+
+    func updateColors() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        track.backgroundColor = (dark ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.055)).cgColor
+        pill.backgroundColor = (dark ? NSColor.white.withAlphaComponent(0.2) : NSColor.white).cgColor
+        for i in 0..<titles.count {
+            let on = i == selected
+            labels[i].textColor = on ? .labelColor : .secondaryLabelColor
+            images[i].contentTintColor = on ? .labelColor : .secondaryLabelColor
+            hints[i].textColor = on ? .secondaryLabelColor : .tertiaryLabelColor
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        for i in 0..<titles.count where slot(i).contains(p) {
+            selected = i
+            onSelect?(i)
+            return
+        }
+    }
+}
+
+/// Toolbar buttons must react to the first click even when the panel is not the key window.
+final class FirstMouseButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+func roundedMask(radius r: CGFloat) -> NSImage {
+    let edge = 2 * r + 1
+    let img = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+        NSColor.black.set()
+        NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+        return true
+    }
+    img.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
+    img.resizingMode = .stretch
+    return img
+}
+
+func symbol(_ name: String, size: CGFloat = 13) -> NSImage {
+    let img = NSImage(systemSymbolName: name, accessibilityDescription: nil) ?? NSImage()
+    return img.withSymbolConfiguration(.init(pointSize: size, weight: .medium)) ?? img
+}
+
+// MARK: - Settings popover
+
+final class SettingsVC: NSViewController {
+    weak var app: AppDelegate?
+    let widthValue = NSTextField(labelWithString: "")
+    let heightValue = NSTextField(labelWithString: "")
+
+    init(app: AppDelegate) { self.app = app; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        func label(_ s: String) -> NSTextField {
+            let t = NSTextField(labelWithString: s); t.textColor = .secondaryLabelColor; t.alignment = .right; return t
+        }
+        let side = NSSegmentedControl(labels: ["Left", "Right"], trackingMode: .selectOne, target: self, action: #selector(side(_:)))
+        side.selectedSegment = Prefs.edge == .left ? 0 : 1
+        let w = NSSlider(value: Double(Prefs.width), minValue: 320, maxValue: 1000, target: self, action: #selector(width(_:)))
+        let h = NSSlider(value: Double(Prefs.heightFraction * 100), minValue: 40, maxValue: 100, target: self, action: #selector(height(_:)))
+        for s in [w, h] { s.isContinuous = true; s.widthAnchor.constraint(equalToConstant: 150).isActive = true }
+        for l in [widthValue, heightValue] {
+            l.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+            l.textColor = .secondaryLabelColor
+            l.widthAnchor.constraint(equalToConstant: 46).isActive = true
+        }
+        let v = NSSegmentedControl(labels: ["Top", "Center", "Bottom"], trackingMode: .selectOne, target: self, action: #selector(valign(_:)))
+        v.selectedSegment = Prefs.vAlign
+        let a = NSSegmentedControl(labels: ["Instant", "Fast", "Smooth"], trackingMode: .selectOne, target: self, action: #selector(anim(_:)))
+        a.selectedSegment = Prefs.animation
+        let hover = NSButton(checkboxWithTitle: "Open on screen-edge hover", target: self, action: #selector(hover(_:)))
+        hover.state = Prefs.hoverEnabled ? .on : .off
+        let bar = NSSegmentedControl(labels: ["Top", "Side"], trackingMode: .selectOne, target: self, action: #selector(barPos(_:)))
+        bar.selectedSegment = Prefs.barSide ? 1 : 0
+        let barHover = NSButton(checkboxWithTitle: "Show bar only on hover", target: self, action: #selector(barHover(_:)))
+        barHover.state = Prefs.barHover ? .on : .off
+        let borderless = NSButton(checkboxWithTitle: "Borderless (no glass frame)", target: self, action: #selector(borderless(_:)))
+        borderless.state = Prefs.borderless ? .on : .off
+        updateLabels()
+
+        let grid = NSGridView(views: [
+            [label("Side"), side],
+            [label("Width"), NSStackView(views: [w, widthValue])],
+            [label("Height"), NSStackView(views: [h, heightValue])],
+            [label("Position"), v],
+            [label("Animation"), a],
+            [NSGridCell.emptyContentView, hover],
+            [label("Tab bar"), bar],
+            [NSGridCell.emptyContentView, barHover],
+            [NSGridCell.emptyContentView, borderless],
+        ])
+        grid.rowSpacing = 10
+        grid.columnSpacing = 10
+        grid.column(at: 0).xPlacement = .trailing
+        grid.column(at: 0).width = 74
+        for r in 0..<grid.numberOfRows { grid.row(at: r).yPlacement = .center }
+
+        let title = NSTextField(labelWithString: "Panel")
+        title.font = .boldSystemFont(ofSize: 13)
+        let tip = NSTextField(wrappingLabelWithString: "Tip: drag the panel's inner edge to resize. Typing in the panel keeps it open.")
+        tip.font = .systemFont(ofSize: 11); tip.textColor = .tertiaryLabelColor
+        tip.preferredMaxLayoutWidth = 290
+        let stack = NSStackView(views: [title, grid, tip])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        // Pin the content with real margins and size the popover to fit it, so nothing spills past the edge.
+        let container = NSView()
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 18),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -18),
+            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 14),
+            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16),
+        ])
+        view = container
+        container.layoutSubtreeIfNeeded()
+        preferredContentSize = container.fittingSize
+    }
+
+    func updateLabels() {
+        widthValue.stringValue = "\(Int(Prefs.width)) pt"
+        heightValue.stringValue = "\(Int((Prefs.heightFraction * 100).rounded()))%"
+    }
+    @objc func side(_ s: NSSegmentedControl) { Prefs.edge = s.selectedSegment == 0 ? .left : .right; app?.edgeChanged() }
+    @objc func width(_ s: NSSlider) { Prefs.width = CGFloat(s.doubleValue.rounded()); updateLabels(); app?.applyLayoutPrefs() }
+    @objc func height(_ s: NSSlider) { Prefs.heightFraction = CGFloat(s.doubleValue / 100); updateLabels(); app?.applyLayoutPrefs() }
+    @objc func valign(_ s: NSSegmentedControl) { Prefs.vAlign = s.selectedSegment; app?.applyLayoutPrefs() }
+    @objc func anim(_ s: NSSegmentedControl) { Prefs.animation = s.selectedSegment }
+    @objc func hover(_ b: NSButton) { Prefs.hoverEnabled = b.state == .on; app?.rebuildMenu() }
+    @objc func barPos(_ s: NSSegmentedControl) { Prefs.barSide = s.selectedSegment == 1; app?.applyChrome() }
+    @objc func barHover(_ b: NSButton) { Prefs.barHover = b.state == .on; app?.applyChrome() }
+    @objc func borderless(_ b: NSButton) { Prefs.borderless = b.state == .on; app?.applyChrome() }
+}
+
+// MARK: - App
+
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler,
+                         WKDownloadDelegate, UNUserNotificationCenterDelegate, NSPopoverDelegate {
+    var panel: SlidePanel!
+    var root: NSView!
+    var effect: NSVisualEffectView!
+    var toolbar: NSView!
+    var tabs: TabBar!
+    var barBackdrop: NSVisualEffectView!
+    var barTarget: CGFloat = -1
+    var pinBtn: NSButton!
+    var gearBtn: NSButton!
+    var content: NSView!
+    var border: BorderView!
+    var innerBorder: BorderView!
+    var handle: ResizeHandle!
+    var webView: WKWebView!      // Telegram
+    var localView: WKWebView!    // Notes + Clipboard
+    let bridge = LocalBridge()
+    var statusItem: NSStatusItem!
+    let hotKeys = HotKeys()
+    var popover: NSPopover?
+
+    var visible = false
+    var mode: ShowMode = .hover
+    var edgeSince: Date?
+    var outsideSince: Date?
+    var modalActive = false
+    var menuTracking = false
+    var popoverOpen = false
+    var animGen = 0
+    var lastScreen: NSScreen?
+    var titleObs: NSKeyValueObservation?
+    let gap: CGFloat = 6
+    let inset: CGFloat = 7
+    let toolbarHeight: CGFloat = 38
+    let handleWidth: CGFloat = 6
+
+    // Clipboard capture
+    var lastChange = NSPasteboard.general.changeCount
+    var pendingClips: [[String: Any]] = []
+    var localIsReady = false
+
+    var activeWebView: WKWebView { Prefs.mode == .telegram ? webView : localView }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        bridge.app = self
+        buildPanel()
+        buildStatusItem()
+        hotKeys.onPress = { [weak self] id in
+            guard let m = hotkeyIDs.first(where: { $0.value == id })?.key else { return }
+            self?.hotkeyPressed(m)
+        }
+        for m in PanelMode.allCases { hotKeys.register(id: hotkeyIDs[m]!, hotkeyPresets[m]![Prefs.hotkeyIndex(m)]) }
+
+        let t = Timer(timeInterval: 1.0 / 40.0, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)
+        let c = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.pollPasteboard() }
+        RunLoop.main.add(c, forMode: .common)
+
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(panelResignedKey), name: NSWindow.didResignKeyNotification, object: panel)
+        nc.addObserver(self, selector: #selector(panelResized), name: NSWindow.didResizeNotification, object: panel)
+        nc.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in self?.menuTracking = true }
+        nc.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in self?.menuTracking = false }
+
+        let un = UNUserNotificationCenter.current()
+        un.delegate = self
+        un.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+
+        if !UserDefaults.standard.bool(forKey: "launchedBefore") {
+            UserDefaults.standard.set(true, forKey: "launchedBefore")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.show(mode: .sticky) }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        callLocal("SP.flush", "")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3)) // let the save messages arrive
+    }
+
+    // MARK: Build UI
+
+    func buildPanel() {
+        let startFrame = NSRect(x: 0, y: 0, width: Prefs.width, height: 700)
+        panel = SlidePanel(contentRect: startFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isReleasedWhenClosed = false
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.isMovable = false
+        panel.animationBehavior = .none
+        panel.onCommandKey = { [weak self] ch, shift in self?.handleCommandKey(ch, shift: shift) ?? false }
+        panel.onKeyDown = { [weak self] in self?.pinBecauseTyping() }
+
+        root = NSView(frame: startFrame)
+        root.wantsLayer = true
+        panel.contentView = root
+
+        effect = NSVisualEffectView(frame: startFrame)
+        effect.material = .hudWindow
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.maskImage = roundedMask(radius: outerRadius)
+        root.addSubview(effect)
+
+        toolbar = NSView()
+        root.addSubview(toolbar)
+        barBackdrop = NSVisualEffectView()
+        barBackdrop.material = .hudWindow
+        barBackdrop.blendingMode = .withinWindow
+        barBackdrop.state = .active
+        barBackdrop.maskImage = roundedMask(radius: 12)
+        toolbar.addSubview(barBackdrop)
+        tabs = TabBar(titles: PanelMode.allCases.map { modeTitles[$0]! }, icons: modeIcons)
+        tabs.onSelect = { [weak self] i in self?.setPanelMode(PanelMode.allCases[i]) }
+        toolbar.addSubview(tabs)
+        pinBtn = iconButton("pin", #selector(togglePin), tip: "Keep open")
+        gearBtn = iconButton("slider.horizontal.3", #selector(openSettings), tip: "Panel size & side")
+        toolbar.addSubview(pinBtn)
+        toolbar.addSubview(gearBtn)
+
+        content = NSView()
+        content.wantsLayer = true
+        content.layer?.cornerRadius = innerRadius
+        content.layer?.masksToBounds = true
+        root.addSubview(content)
+        toolbar.removeFromSuperview()
+        root.addSubview(toolbar, positioned: .above, relativeTo: content)
+
+        border = BorderView(radius: outerRadius, strength: 1)
+        root.addSubview(border)
+        handle = ResizeHandle(frame: .zero)
+        handle.onDrag = { [weak self] dx in self?.resizeBy(dx) }
+        handle.onEnd = { [weak self] in if let w = self?.panel.frame.width { Prefs.width = w } }
+        root.addSubview(handle)
+        layoutContents()
+
+        // Telegram
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = .default()
+        cfg.preferences.javaScriptCanOpenWindowsAutomatically = true
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        if #available(macOS 14.0, *) { cfg.preferences.inactiveSchedulingPolicy = .none }
+        cfg.userContentController.addUserScript(
+            WKUserScript(source: notificationShim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        cfg.userContentController.add(self, name: "notify")
+        webView = WKWebView(frame: content.bounds, configuration: cfg)
+        webView.autoresizingMask = [.width, .height]
+        webView.customUserAgent = safariUA
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.pageZoom = Prefs.zoom(.telegram)
+        if #available(macOS 13.3, *) { webView.isInspectable = true }
+        content.addSubview(webView)
+
+        // Notes + Clipboard
+        let lcfg = WKWebViewConfiguration()
+        lcfg.setURLSchemeHandler(SchemeHandler(), forURLScheme: "spn")
+        lcfg.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "sp")
+        if #available(macOS 14.0, *) { lcfg.preferences.inactiveSchedulingPolicy = .none }
+        localView = WKWebView(frame: content.bounds, configuration: lcfg)
+        localView.autoresizingMask = [.width, .height]
+        localView.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 12.0, *) { localView.underPageBackgroundColor = .clear }
+        localView.navigationDelegate = self
+        localView.uiDelegate = self
+        localView.pageZoom = Prefs.zoom(.notes)
+        if #available(macOS 13.3, *) { localView.isInspectable = true }
+        content.addSubview(localView)
+
+        innerBorder = BorderView(radius: innerRadius, strength: 0.7)
+        innerBorder.frame = content.bounds
+        innerBorder.autoresizingMask = [.width, .height]
+        content.addSubview(innerBorder)
+
+        titleObs = webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
+            let t = wv.title ?? ""
+            DispatchQueue.main.async { self?.titleChanged(t) }
+        }
+        webView.load(URLRequest(url: telegramURL))
+        localView.load(URLRequest(url: localURL))
+        applyMode()
+    }
+
+    func iconButton(_ name: String, _ action: Selector, tip: String) -> NSButton {
+        let b = FirstMouseButton(image: symbol(name), target: self, action: action)
+        b.isBordered = false
+        b.imageScaling = .scaleProportionallyDown
+        b.contentTintColor = .secondaryLabelColor
+        b.toolTip = tip
+        return b
+    }
+
+    func layoutContents() {
+        let b = root.bounds
+        let borderless = Prefs.borderless, side = Prefs.barSide, hover = Prefs.barHover
+        let i: CGFloat = borderless ? 0 : inset
+        let railW: CGFloat = 46
+        let railLeft = Prefs.edge == .right // the side bar sits on the inner (screen-centre) side
+        effect.frame = b
+        border.frame = b
+        border.isHidden = borderless
+        innerBorder?.isHidden = borderless
+        content.layer?.cornerRadius = borderless ? outerRadius : innerRadius
+
+        var c = NSRect(x: i, y: i, width: b.width - 2 * i, height: b.height - 2 * i)
+        var bar: NSRect
+        if side {
+            bar = railLeft ? NSRect(x: 0, y: 0, width: railW, height: b.height) : NSRect(x: b.width - railW, y: 0, width: railW, height: b.height)
+            if !hover { if railLeft { c.origin.x = railW; c.size.width = b.width - railW - i } else { c.size.width = b.width - railW - i } }
+            if hover { bar = bar.insetBy(dx: 4, dy: 8) }
+        } else {
+            bar = NSRect(x: 0, y: b.height - toolbarHeight, width: b.width, height: toolbarHeight)
+            if !hover { c.size.height = b.height - toolbarHeight - i }
+            if hover { bar = NSRect(x: 8, y: b.height - toolbarHeight - 6, width: b.width - 16, height: toolbarHeight) }
+        }
+        content.frame = NSRect(x: c.minX, y: c.minY, width: max(0, c.width), height: max(0, c.height))
+        toolbar.frame = bar
+        barBackdrop.isHidden = !hover
+        barBackdrop.frame = toolbar.bounds
+        if !hover { toolbar.isHidden = false; toolbar.alphaValue = 1; barTarget = -1 }
+
+        let tb = toolbar.bounds
+        tabs.vertical = side
+        if side {
+            let tabH = CGFloat(PanelMode.allCases.count) * 38 + 6
+            tabs.frame = NSRect(x: 6, y: tb.height - 10 - tabH, width: tb.width - 12, height: tabH)
+            gearBtn.frame = NSRect(x: (tb.width - 26) / 2, y: 10, width: 26, height: 26)
+            pinBtn.frame = NSRect(x: (tb.width - 26) / 2, y: 40, width: 26, height: 26)
+        } else {
+            gearBtn.frame = NSRect(x: tb.width - 10 - 26, y: (tb.height - 26) / 2, width: 26, height: 26)
+            pinBtn.frame = NSRect(x: gearBtn.frame.minX - 2 - 26, y: (tb.height - 26) / 2, width: 26, height: 26)
+            tabs.frame = NSRect(x: 10, y: ((tb.height - 28) / 2).rounded(), width: max(0, pinBtn.frame.minX - 8 - 10), height: 28)
+        }
+        handle.frame = Prefs.edge == .right
+            ? NSRect(x: 0, y: 0, width: handleWidth, height: b.height)
+            : NSRect(x: b.width - handleWidth, y: 0, width: handleWidth, height: b.height)
+        handle.window?.invalidateCursorRects(for: handle)
+    }
+
+    @objc func panelResized() { layoutContents() }
+
+    func buildStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let b = statusItem.button {
+            let img = NSImage(systemSymbolName: "rectangle.righthalf.inset.filled", accessibilityDescription: "BeSide")
+            img?.isTemplate = true
+            b.image = img
+            b.imagePosition = .imageLeading
+        }
+        rebuildMenu()
+    }
+
+    func item(_ title: String, _ sel: Selector?) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+        i.target = self
+        return i
+    }
+
+    func rebuildMenu() {
+        let m = NSMenu()
+        for (idx, mode) in PanelMode.allCases.enumerated() {
+            let p = hotkeyPresets[mode]![Prefs.hotkeyIndex(mode)]
+            let i = item("Show \(modeTitles[mode]!)" + (p.mods != 0 ? "   \(p.name)" : ""), #selector(menuShowMode(_:)))
+            i.tag = idx
+            m.addItem(i)
+        }
+        m.addItem(.separator())
+        m.addItem(item("Panel size & side…", #selector(menuSettings)))
+        let hover = item("Open when pointer hits the screen edge", #selector(toggleHover))
+        hover.state = Prefs.hoverEnabled ? .on : .off
+        m.addItem(hover)
+        let edgeMenu = NSMenu()
+        for (title, e) in [("Left edge", Edge.left), ("Right edge", Edge.right)] {
+            let i = item(title, #selector(setEdge(_:)))
+            i.representedObject = e.rawValue
+            i.state = Prefs.edge == e ? .on : .off
+            edgeMenu.addItem(i)
+        }
+        let edgeItem = item("Side", nil); edgeItem.submenu = edgeMenu; m.addItem(edgeItem)
+
+        let hkMenu = NSMenu()
+        for (mi, mode) in PanelMode.allCases.enumerated() {
+            if mi > 0 { hkMenu.addItem(.separator()) }
+            let header = NSMenuItem(title: modeTitles[mode]!, action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            hkMenu.addItem(header)
+            for (idx, p) in hotkeyPresets[mode]!.enumerated() {
+                let i = item(p.name, #selector(setHotkey(_:)))
+                i.tag = mi * 100 + idx
+                i.state = Prefs.hotkeyIndex(mode) == idx ? .on : .off
+                hkMenu.addItem(i)
+            }
+        }
+        let hkItem = item("Hotkeys", nil); hkItem.submenu = hkMenu; m.addItem(hkItem)
+
+        m.addItem(.separator())
+        m.addItem(item("Reload Telegram", #selector(reloadTelegram)))
+        m.addItem(item("Show data folder", #selector(showDataFolder)))
+        if #available(macOS 13.0, *) {
+            let login = item("Open at login", #selector(toggleLogin))
+            login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            m.addItem(login)
+        }
+        m.addItem(.separator())
+        m.addItem(NSMenuItem(title: "Quit BeSide", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        statusItem.menu = m
+    }
+
+    // MARK: Modes
+
+    func applyMode() {
+        let m = Prefs.mode
+        webView.isHidden = m != .telegram
+        localView.isHidden = m == .telegram
+        tabs.selected = PanelMode.allCases.firstIndex(of: m) ?? 0
+        content.layer?.backgroundColor = m == .telegram ? NSColor.windowBackgroundColor.cgColor : NSColor.clear.cgColor
+        if m != .telegram { callLocal("SP.setMode", jsonString(m.rawValue)) }
+        if visible { focusActive() }
+    }
+
+    func setPanelMode(_ m: PanelMode) {
+        guard Prefs.mode != m else { return }
+        Prefs.mode = m
+        applyMode()
+    }
+
+    func focusActive() {
+        panel.makeFirstResponder(activeWebView)
+        if Prefs.mode != .telegram { callLocal("SP.onShow", "") }
+    }
+
+
+    func hotkeyPressed(_ m: PanelMode) {
+        if visible && mode == .sticky && Prefs.mode == m { hide(); return }
+        setPanelMode(m)
+        show(mode: .sticky)
+    }
+
+    func callLocal(_ fn: String, _ argJSON: String) {
+        localView?.evaluateJavaScript("window.SP && \(fn)(\(argJSON))", completionHandler: nil)
+    }
+
+    func jsonString(_ v: Any) -> String {
+        guard let d = try? JSONSerialization.data(withJSONObject: [v]), var s = String(data: d, encoding: .utf8) else { return "null" }
+        s.removeFirst(); s.removeLast()
+        return s
+    }
+
+    /// Called by the web app once it has booted; hands over its mode and any clips captured before it was ready.
+    func localReady() -> [String: Any] {
+        localIsReady = true
+        let clips = pendingClips
+        pendingClips = []
+        return ["mode": Prefs.mode == .telegram ? "notes" : Prefs.mode.rawValue, "clips": clips,
+                "ax": AXIsProcessTrusted(), "ignored": Prefs.ignoredApps]
+    }
+
+    // MARK: Geometry
+
+    func screenUnderMouse() -> NSScreen {
+        let p = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
+    }
+
+    func shownFrame(on s: NSScreen) -> NSRect {
+        let vf = s.visibleFrame
+        let w = min(max(Prefs.width, 320), vf.width * 0.9)
+        let h = ((vf.height - gap * 2) * Prefs.heightFraction).rounded()
+        let x = Prefs.edge == .right ? vf.maxX - w - gap : vf.minX + gap
+        let y: CGFloat
+        switch Prefs.vAlign {
+        case 0: y = vf.maxY - gap - h
+        case 2: y = vf.minY + gap
+        default: y = (vf.midY - h / 2).rounded()
+        }
+        return NSRect(x: x, y: y, width: w, height: h)
+    }
+
+    func hiddenFrame(from f: NSRect) -> NSRect { f.offsetBy(dx: Prefs.edge == .right ? 24 : -24, dy: 0) }
+
+    /// Area the pointer may wander in without a hover-opened panel closing: the panel plus the strip to the screen edge.
+    func keepRect() -> NSRect {
+        var r = panel.frame.insetBy(dx: -14, dy: -14)
+        if let s = lastScreen {
+            if Prefs.edge == .right {
+                r.size.width = max(r.width, s.frame.maxX - r.minX)
+            } else {
+                let minX = s.frame.minX
+                r.size.width += max(0, r.minX - minX)
+                r.origin.x = min(r.origin.x, minX)
+            }
+        }
+        return r
+    }
+
+    func applyLayoutPrefs() {
+        guard visible, let s = lastScreen else { return }
+        panel.setFrame(shownFrame(on: s), display: true)
+        layoutContents()
+        panel.invalidateShadow()
+    }
+
+    func edgeChanged() {
+        applyLayoutPrefs()
+        layoutContents()
+        rebuildMenu()
+    }
+
+    /// Re-applies bar position, hover-only bar and borderless settings.
+    func applyChrome() {
+        barTarget = -1
+        toolbar.isHidden = false
+        toolbar.alphaValue = 1
+        layoutContents()
+        panel.invalidateShadow()
+    }
+
+    /// In "bar on hover" mode, fades the bar in when the pointer is near it.
+    func updateBarReveal(_ screenPoint: NSPoint) {
+        guard Prefs.barHover else { return }
+        let local = root.convert(panel.convertPoint(fromScreen: screenPoint), from: nil)
+        let want: CGFloat = (popoverOpen || toolbar.frame.insetBy(dx: -12, dy: -12).contains(local)) ? 1 : 0
+        guard want != barTarget else { return }
+        barTarget = want
+        if want == 1 { toolbar.isHidden = false }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.12
+            self.toolbar.animator().alphaValue = want
+        }, completionHandler: { [weak self] in
+            if let s = self, s.barTarget == 0 { s.toolbar.isHidden = true }
+        })
+    }
+
+    // MARK: Show / hide
+
+    var showDuration: Double { [0, 0.09, 0.18][min(max(Prefs.animation, 0), 2)] }
+    var hideDuration: Double { [0, 0.07, 0.14][min(max(Prefs.animation, 0), 2)] }
+
+    func show(mode m: ShowMode) {
+        mode = Prefs.pinned ? .sticky : m
+        outsideSince = nil
+        updatePinButton()
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        if visible {
+            panel.makeKeyAndOrderFront(nil)
+            focusActive()
+            return
+        }
+        visible = true
+        animGen += 1
+        let s = screenUnderMouse()
+        lastScreen = s
+        let target = shownFrame(on: s)
+        layoutContents()
+        if showDuration == 0 {
+            panel.setFrame(target, display: true)
+            panel.alphaValue = 1
+            panel.makeKeyAndOrderFront(nil)
+            focusActive()
+            panel.invalidateShadow()
+            return
+        }
+        panel.setFrame(hiddenFrame(from: target), display: false)
+        panel.alphaValue = 0
+        panel.makeKeyAndOrderFront(nil)
+        focusActive()
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = self.showDuration
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            self.panel.animator().setFrame(target, display: true)
+            self.panel.animator().alphaValue = 1
+        }, completionHandler: { [weak self] in self?.panel.invalidateShadow() })
+    }
+
+    func hide(animated: Bool = true) {
+        guard visible else { return }
+        visible = false
+        callLocal("SP.flush", "") // write notes/clips/calc state now instead of after the debounce
+        animGen += 1
+        let gen = animGen
+        popover?.close()
+        let finish = { [weak self] in
+            guard let self = self, self.animGen == gen, !self.visible else { return }
+            self.panel.orderOut(nil)
+            // If we had to activate (file picker, alert), hand focus back to the previous app.
+            if NSApp.isActive { NSApp.hide(nil) }
+        }
+        if !animated || hideDuration == 0 { finish(); return }
+        let target = hiddenFrame(from: panel.frame)
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = self.hideDuration
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            self.panel.animator().setFrame(target, display: true)
+            self.panel.animator().alphaValue = 0
+        }, completionHandler: finish)
+    }
+
+    /// Brings a pinned panel back after a paste without taking keyboard focus from the app you pasted into.
+    func reshowPassive() {
+        guard !visible, let s = lastScreen else { return }
+        visible = true
+        mode = .sticky
+        animGen += 1
+        panel.setFrame(shownFrame(on: s), display: true)
+        layoutContents()
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
+        panel.invalidateShadow()
+        updatePinButton()
+    }
+
+    /// Pinned = stays on top through clicks elsewhere and pointer moves; only the hotkey, ⌘W or unpinning hides it.
+    @objc func togglePin() {
+        Prefs.pinned.toggle()
+        mode = .sticky // un-pinning leaves it open until you click away
+        outsideSince = nil
+        updatePinButton()
+    }
+
+    func pinBecauseTyping() {
+        guard visible, mode == .hover else { return }
+        mode = .sticky
+        updatePinButton()
+    }
+
+    func updatePinButton() {
+        guard pinBtn != nil else { return }
+        let on = Prefs.pinned
+        pinBtn.image = symbol(on ? "pin.fill" : "pin")
+        pinBtn.contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
+        pinBtn.toolTip = on ? "Pinned on top — click to unpin" : "Pin on top (stays open when you click other apps)"
+    }
+
+    // MARK: Pointer polling (no Accessibility permission needed)
+
+    func tick() {
+        let p = NSEvent.mouseLocation
+        if visible { updateBarReveal(p) }
+        if modalActive || menuTracking || popoverOpen { return }
+        let buttons = NSEvent.pressedMouseButtons != 0
+
+        if !visible {
+            guard Prefs.hoverEnabled,
+                  let s = NSScreen.screens.first(where: { NSMouseInRect(p, $0.frame, false) }) else { edgeSince = nil; return }
+            let f = s.frame, vf = s.visibleFrame
+            let onEdge = Prefs.edge == .right ? p.x >= f.maxX - 2 : p.x <= f.minX + 1
+            let inBand = p.y > vf.minY + 8 && p.y < vf.maxY - 8
+            if onEdge && inBand {
+                if edgeSince == nil { edgeSince = Date() }
+                // Longer dwell while dragging, so a file can be dragged to the edge on purpose.
+                if Date().timeIntervalSince(edgeSince!) >= (buttons ? 0.4 : 0.06) {
+                    edgeSince = nil
+                    show(mode: .hover)
+                }
+            } else {
+                edgeSince = nil
+            }
+        } else if mode == .hover {
+            if buttons || NSMouseInRect(p, keepRect(), false) {
+                outsideSince = nil
+            } else {
+                if outsideSince == nil { outsideSince = Date() }
+                if Date().timeIntervalSince(outsideSince!) >= 0.2 { outsideSince = nil; hide() }
+            }
+        }
+    }
+
+    @objc func panelResignedKey() {
+        guard visible, mode == .sticky, !Prefs.pinned, !modalActive, !menuTracking, !popoverOpen else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            guard self.visible, self.mode == .sticky, !Prefs.pinned, !self.modalActive, !self.popoverOpen, !self.panel.isKeyWindow else { return }
+            if let k = NSApp.keyWindow, k !== self.panel { return } // another of our own windows
+            self.hide()
+        }
+    }
+
+    @objc func screensChanged() {
+        guard visible else { return }
+        let s = NSScreen.screens.contains(where: { $0 == lastScreen }) ? lastScreen! : screenUnderMouse()
+        lastScreen = s
+        panel.setFrame(shownFrame(on: s), display: true)
+    }
+
+    func resizeBy(_ dx: CGFloat) {
+        var f = panel.frame
+        let vf = (lastScreen ?? screenUnderMouse()).visibleFrame
+        let proposed = Prefs.edge == .right ? f.width - dx : f.width + dx
+        let w = min(max(proposed, 320), vf.width * 0.9)
+        if Prefs.edge == .right { f.origin.x = f.maxX - w }
+        f.size.width = w
+        panel.setFrame(f, display: true)
+    }
+
+    // MARK: Settings popover
+
+    @objc func openSettings() {
+        if let p = popover, p.isShown { p.close(); return }
+        let p = NSPopover()
+        p.behavior = .transient
+        p.contentViewController = SettingsVC(app: self)
+        p.delegate = self
+        popover = p
+        popoverOpen = true
+        p.show(relativeTo: gearBtn.bounds, of: gearBtn, preferredEdge: .minY)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        popoverOpen = false
+        outsideSince = nil
+    }
+
+    // MARK: Keys
+
+    func handleCommandKey(_ ch: String, shift: Bool) -> Bool {
+        var sel: Selector?
+        switch ch {
+        case "c": sel = #selector(NSText.copy(_:))
+        case "v": sel = #selector(NSText.paste(_:))
+        case "x": sel = #selector(NSText.cut(_:))
+        case "a": sel = #selector(NSResponder.selectAll(_:))
+        case "z": sel = shift ? Selector(("redo:")) : Selector(("undo:"))
+        case "1": setPanelMode(.telegram); return true
+        case "2": setPanelMode(.notes); return true
+        case "3": setPanelMode(.clips); return true
+        case "4": setPanelMode(.calc); return true
+        case "r": activeWebView.reload(); return true
+        case "w": hide(); return true
+        case "q": NSApp.terminate(nil); return true
+        case ",": openSettings(); return true
+        case "=", "+": setZoom(activeWebView.pageZoom + 0.1); return true
+        case "-": setZoom(activeWebView.pageZoom - 0.1); return true
+        case "0": setZoom(1.0); return true
+        default: break
+        }
+        if let s = sel { return NSApp.sendAction(s, to: nil, from: panel) }
+        return false
+    }
+
+    func setZoom(_ z: CGFloat) {
+        let v = min(max(z, 0.6), 2.0)
+        activeWebView.pageZoom = v
+        Prefs.setZoom(Prefs.mode, v)
+    }
+
+    // MARK: Menu actions
+
+    @objc func menuShowMode(_ sender: NSMenuItem) {
+        setPanelMode(PanelMode.allCases[sender.tag])
+        show(mode: .sticky)
+    }
+    @objc func menuSettings() {
+        show(mode: .sticky)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.openSettings() }
+    }
+    @objc func toggleHover() { Prefs.hoverEnabled.toggle(); rebuildMenu() }
+    @objc func setEdge(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let e = Edge(rawValue: raw) else { return }
+        Prefs.edge = e
+        edgeChanged()
+    }
+    @objc func setHotkey(_ sender: NSMenuItem) {
+        let mode = PanelMode.allCases[sender.tag / 100], idx = sender.tag % 100
+        Prefs.setHotkeyIndex(mode, idx)
+        let p = hotkeyPresets[mode]![idx]
+        if !hotKeys.register(id: hotkeyIDs[mode]!, p) {
+            let a = NSAlert()
+            a.messageText = "\(p.name) is already used by another app"
+            a.informativeText = "Pick a different hotkey from the BeSide menu."
+            NSApp.activate(ignoringOtherApps: true)
+            a.runModal()
+        }
+        rebuildMenu()
+    }
+    @objc func reloadTelegram() { webView.load(URLRequest(url: telegramURL)) }
+    @objc func showDataFolder() { NSWorkspace.shared.activateFileViewerSelecting([Store.dir]) }
+    @objc func toggleLogin() {
+        if #available(macOS 13.0, *) {
+            let s = SMAppService.mainApp
+            do { if s.status == .enabled { try s.unregister() } else { try s.register() } }
+            catch { NSLog("BeSide: login item error \(error)") }
+        }
+        rebuildMenu()
+    }
+
+    // MARK: Telegram unread count in the menu bar
+
+    func titleChanged(_ t: String) {
+        var n = 0
+        if let r = t.range(of: #"\((\d+)\)"#, options: .regularExpression) {
+            n = Int(t[r].dropFirst().dropLast()) ?? 0
+        } else if let r = t.range(of: #"^\d+(?= )"#, options: .regularExpression) {
+            n = Int(t[r]) ?? 0
+        }
+        statusItem.button?.title = n > 0 ? " \(n)" : ""
+    }
+
+    // MARK: Clipboard capture
+
+    func pollPasteboard() {
+        let pb = NSPasteboard.general
+        guard pb.changeCount != lastChange else { return }
+        lastChange = pb.changeCount
+        let types = (pb.types ?? []).map(\.rawValue)
+        let skip = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "org.nspasteboard.AutoGeneratedType",
+                    "com.agilebits.onepassword", "de.petermaurer.TransientPasteboardType"]
+        if types.contains(where: { skip.contains($0) }) { return }
+        let own = visible && panel.isKeyWindow
+        let front = NSWorkspace.shared.frontmostApplication
+        let bundle = own ? (Bundle.main.bundleIdentifier ?? "") : (front?.bundleIdentifier ?? "")
+        if Prefs.ignoredApps.contains(bundle) { return }
+        var item: [String: Any] = ["at": Date().timeIntervalSince1970 * 1000,
+                                   "app": own ? (modeTitles[Prefs.mode] ?? "BeSide") : (front?.localizedName ?? ""), "bundle": bundle]
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            item["kind"] = "file"
+            item["files"] = urls.map(\.path)
+            item["text"] = urls.map(\.lastPathComponent).joined(separator: "\n")
+            if let first = urls.first, let sz = (try? FileManager.default.attributesOfItem(atPath: first.path))?[.size] as? NSNumber {
+                item["size"] = sz.intValue
+            }
+        } else if let s = pb.string(forType: .string), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            item["kind"] = "text"
+            item["text"] = s.count > 200_000 ? String(s.prefix(200_000)) : s
+            if let r = pb.data(forType: .rtf), r.count < 300_000 { item["rtf"] = r.base64EncodedString() }
+        } else if let img = NSImage(pasteboard: pb), let url = Store.saveClipImage(img) {
+            let pw = img.representations.first?.pixelsWide ?? Int(img.size.width)
+            let ph = img.representations.first?.pixelsHigh ?? Int(img.size.height)
+            item["kind"] = "image"
+            item["image"] = url
+            item["text"] = "\(pw) × \(ph)"
+        } else {
+            return
+        }
+        if localIsReady { callLocal("SP.onClip", jsonString(item)) } else { pendingClips.append(item) }
+    }
+
+    func copyText(_ s: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(s, forType: .string)
+        lastChange = pb.changeCount
+    }
+
+    /// Writes a clip to the pasteboard, then (if allowed) hides the panel and sends ⌘V to the app underneath.
+    func pasteItem(_ d: [String: Any], plain: Bool, autoPaste: Bool) -> [String: Any] {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        switch d["kind"] as? String ?? "text" {
+        case "image":
+            if let u = d["image"] as? String, let f = Store.attachmentFile(for: u), let img = NSImage(contentsOf: f) { pb.writeObjects([img]) }
+        case "file":
+            let urls = (d["files"] as? [String] ?? []).map { URL(fileURLWithPath: $0) as NSURL }
+            pb.writeObjects(urls)
+        default:
+            let text = d["text"] as? String ?? ""
+            if !plain, let r = d["rtf"] as? String, let data = Data(base64Encoded: r) {
+                pb.declareTypes([.rtf, .string], owner: nil)
+                pb.setData(data, forType: .rtf)
+                pb.setString(text, forType: .string)
+            } else {
+                pb.setString(text, forType: .string)
+            }
+        }
+        lastChange = pb.changeCount
+        guard autoPaste else { return ["copied": true, "pasted": false] }
+        guard AXIsProcessTrusted() else { return ["copied": true, "pasted": false, "needsAX": true] }
+        let wasPinned = Prefs.pinned
+        hide(animated: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.sendCommandV() }
+        if wasPinned { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self.reshowPassive() } }
+        return ["copied": true, "pasted": true]
+    }
+
+    func sendCommandV() {
+        let src = CGEventSource(stateID: .combinedSessionState)
+        let down = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true)
+        let up = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
+        down?.flags = .maskCommand
+        up?.flags = .maskCommand
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
+    }
+
+    // MARK: Notifications
+
+    func postNotification(title: String, body: String, info: [String: String] = [:]) {
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        c.sound = .default
+        c.userInfo = info
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+    }
+
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "notify", let d = message.body as? [String: Any] else { return }
+        if visible && panel.isKeyWindow && Prefs.mode == .telegram { return }
+        postNotification(title: d["title"] as? String ?? "Telegram", body: d["body"] as? String ?? "",
+                         info: ["mode": "telegram", "nid": (d["id"] as? String ?? "").filter(\.isNumber)])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        let m = PanelMode(rawValue: info["mode"] as? String ?? "") ?? .telegram
+        let nid = info["nid"] as? String ?? ""
+        DispatchQueue.main.async {
+            self.setPanelMode(m)
+            self.show(mode: .sticky)
+            if m == .telegram, !nid.isEmpty {
+                let js = "(function(){var n=window.__tsN&&window.__tsN['\(nid)'];if(n){try{if(n.onclick)n.onclick.call(n,{target:n,preventDefault:function(){}});n.dispatchEvent(new Event('click'));}catch(e){}}})()"
+                self.webView.evaluateJavaScript(js, completionHandler: nil)
+            }
+        }
+        completionHandler()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
+    // MARK: WKUIDelegate
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let u = navigationAction.request.url, ["http", "https", "mailto", "tel"].contains(u.scheme ?? "") {
+            NSWorkspace.shared.open(u)
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        modalActive = true
+        let op = NSOpenPanel()
+        op.allowsMultipleSelection = parameters.allowsMultipleSelection
+        op.canChooseDirectories = parameters.allowsDirectories
+        op.canChooseFiles = true
+        NSApp.activate(ignoringOtherApps: true)
+        let r = op.runModal()
+        modalActive = false
+        completionHandler(r == .OK ? op.urls : nil)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        modalActive = true
+        let a = NSAlert(); a.messageText = message
+        NSApp.activate(ignoringOtherApps: true)
+        a.runModal()
+        modalActive = false
+        panel.makeKeyAndOrderFront(nil)
+        completionHandler()
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        modalActive = true
+        let a = NSAlert(); a.messageText = message
+        a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        let ok = a.runModal() == .alertFirstButtonReturn
+        modalActive = false
+        panel.makeKeyAndOrderFront(nil)
+        completionHandler(ok)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        modalActive = true
+        let a = NSAlert(); a.messageText = prompt
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = defaultText ?? ""
+        a.accessoryView = field
+        a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        a.window.initialFirstResponder = field
+        let ok = a.runModal() == .alertFirstButtonReturn
+        modalActive = false
+        panel.makeKeyAndOrderFront(nil)
+        completionHandler(ok ? field.stringValue : nil)
+    }
+
+    @available(macOS 12.0, *)
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(origin.host.hasSuffix("telegram.org") ? .grant : .prompt)
+    }
+
+    // MARK: WKNavigationDelegate
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.shouldPerformDownload { decisionHandler(.download); return }
+        if let u = navigationAction.request.url, navigationAction.targetFrame?.isMainFrame ?? true {
+            let scheme = u.scheme ?? ""
+            if webView === localView, scheme != "spn" {
+                if ["http", "https", "mailto", "obsidian"].contains(scheme) { NSWorkspace.shared.open(u) }
+                decisionHandler(.cancel); return
+            }
+            if webView === self.webView, navigationAction.navigationType == .linkActivated,
+               ["http", "https"].contains(scheme), let host = u.host, !host.hasSuffix("telegram.org") {
+                NSWorkspace.shared.open(u)
+                decisionHandler(.cancel); return
+            }
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if webView === localView { localIsReady = false }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        decisionHandler(navigationResponse.canShowMIMEType ? .allow : .download)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if webView === localView { localIsReady = false; localView.load(URLRequest(url: localURL)) }
+        else { webView.load(URLRequest(url: telegramURL)) }
+    }
+
+    // MARK: WKDownloadDelegate (saves to ~/Downloads)
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        let dir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        let name = suggestedFilename.isEmpty ? "Telegram download" : suggestedFilename
+        var url = dir.appendingPathComponent(name)
+        let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+        var i = 1
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = dir.appendingPathComponent(ext.isEmpty ? "\(base) \(i)" : "\(base) \(i).\(ext)")
+            i += 1
+        }
+        completionHandler(url)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        postNotification(title: "Download finished", body: "Saved to your Downloads folder", info: ["mode": "telegram"])
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

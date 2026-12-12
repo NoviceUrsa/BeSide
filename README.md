@@ -1,0 +1,184 @@
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="BeSide icon">
+</p>
+
+<h1 align="center">BeSide</h1>
+
+<p align="center">
+  A slide-over side panel for macOS: Telegram, quick notes with live math, clipboard history, and clinical calculators, always one hover or hotkey away.
+</p>
+
+---
+
+## Features
+
+### The panel
+- **Slides in from the screen edge.** Push the pointer to the left or right edge, or press a global hotkey. It slides away when you move off it.
+- **Frosted glass** with a hairline border, and three animation speeds: instant, fast or smooth.
+- **Adjustable** width, height, vertical position, and side of the screen (left or right).
+- **Pin on top** keeps the panel open over other windows until you unpin it.
+- **Tab bar options:** top or side rail, shown only on hover, or a borderless mode with no glass frame.
+- **Four modes**, switched with the tab bar or **⌘1 / ⌘2 / ⌘3 / ⌘4**.
+- Runs from the menu bar (no Dock icon). Optional **Open at login**.
+
+### ⌘1 · Telegram
+- Telegram Web in the panel, signed in once and kept across launches.
+- Desktop notifications and an unread count.
+
+### ⌘2 · Notes (Sidenotes / Antinote-style)
+- A board of notes with folders, pins, colours, folding, drag-to-reorder and swipe actions.
+- **Live math in the margin:** arithmetic, percentages (`20% of 1,500`), variables (`rent = 25,000`), `sum` / `avg` / `count`, unit conversion (`5 km to mi`) and currency conversion with daily exchange rates.
+  - Shorthand such as `BP 120/80` is treated as text, not division.
+- Markdown, checklists and inline **timers** (`timer 25m` → ▶ 25:00).
+- **15 themes**, cycled with ⇧⌘T.
+- **OCR:** turn a screenshot or copied image into text.
+- Export a note to a file or to Apple Notes.
+- Daily backups, keeping 30 days.
+
+### ⌘3 · Clipboard (Paste-style)
+- Clipboard history as cards with colour-coded headers for text, links, images, files and colours.
+  - Image thumbnails and link previews.
+- **Pinboards** and **snippets**, with placeholders `{date}`, `{time}`, `{datetime}` and `{clipboard}`.
+- **⌥1–9 quick paste**, keyboard grid navigation, search, and paste as plain text.
+- Skips password managers and concealed clipboard items by default. You can add your own apps to ignore.
+- Configurable history size.
+
+### ⌘4 · Calculators
+46 clinical calculators. Values are in SI units by default; each input can switch units and converts the value already typed.
+- Each result shows a component breakdown.
+- **Copy as a chart line**, e.g. `Ca 1.95 (cCa 2.23) Alb 26`, `Crea 150 (eGFR 32)`, or a full ABG line with its interpretation.
+  - ⇧⌘↵ copies the result together with its breakdown.
+- Add a result straight into a note.
+- Pinned and recent calculators sit on the home screen.
+
+| Area | Calculators |
+|---|---|
+| Electrolytes & renal | Corrected calcium · Anion gap & delta ratio · Serum osmolality & osmolal gap · Sodium correction for hyperglycaemia · Free water deficit · Adrogué–Madias · FENa / FEUrea · eGFR (CKD-EPI 2021) · Cockcroft–Gault |
+| Acid–base & respiratory | ABG interpretation · Winter's formula · A–a gradient & P/F ratio |
+| VTE & cardiology | Wells PE · Wells DVT · PERC · CHA₂DS₂-VASc · HAS-BLED · HEART · TIMI (UA/NSTEMI) · QTc · Padua |
+| Haemodynamics & critical care | MAP & shock index · IVC collapsibility / distensibility · Vasopressor & inotrope dosing (mcg/kg/min, mcg/min, U/min) · qSOFA · SIRS · SOFA · GCS |
+| Infection | CURB-65 |
+| GI & liver | Child–Pugh · MELD-Na & MELD 3.0 · Maddrey DF · Glasgow–Blatchford · BISAP · SAAG |
+| Haematology | PLASMIC · 4Ts (HIT) · ANC · Reticulocyte production index · ISTH overt DIC |
+| Endocrine & rheumatology | Burch–Wartofsky · Steroid conversion · SLEDAI-2K |
+| General | BMI, BSA & body weights · Maintenance fluids · SI ⇄ conventional units |
+
+> **Clinical disclaimer:** the calculators support clinical judgement; they don't replace it. Check inputs, units and results against the primary source and your institution's protocols before acting on them.
+
+---
+
+## Requirements
+- macOS 13 Ventura or later (Apple silicon or Intel)
+- Xcode Command Line Tools, which provide `swiftc`, `iconutil` and `codesign`:
+  ```bash
+  xcode-select --install
+  ```
+
+## Install
+
+```bash
+git clone https://github.com/NoviceUrsa/BeSide.git
+cd BeSide
+./install.sh
+```
+
+`install.sh` does the following:
+1. Builds `build/BeSide.app` (ad-hoc signed).
+2. Copies it to `~/Applications/BeSide.app`.
+3. Launches it.
+
+Look for the BeSide icon in the menu bar.
+
+To build without installing, run `./build.sh`.
+
+### First run
+1. **Telegram:** press ⌘1 and sign in with the QR code or your phone number.
+2. **Auto-paste (optional):** clicking a clipboard card pastes it into the app you were using. This needs Accessibility access.
+   - BeSide offers an **Allow** button the first time you paste.
+   - You can also turn it on in System Settings › Privacy & Security › Accessibility.
+   - Without it, the card is only copied.
+3. **Gatekeeper:** the app is built on your own Mac, so it normally opens without a warning. If macOS blocks it, right-click the app › Open.
+
+### Update
+```bash
+cd BeSide
+git pull
+./install.sh
+```
+Your notes, clipboard, settings and Telegram login are kept.
+
+### Uninstall
+```bash
+pkill -x BeSide
+rm -rf ~/Applications/BeSide.app
+# optional: remove data and settings
+rm -rf ~/Library/Application\ Support/BeSide ~/Library/WebKit/com.beaburgonio.beside
+defaults delete com.beaburgonio.beside
+```
+
+---
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| ⌃⌥T / ⌃⌥N / ⌃⌥V / ⌃⌥C | Open the panel in Telegram / Notes / Clipboard / Calculators. Change or turn off each one from the menu bar. |
+| ⌘1 – ⌘4 | Switch mode |
+| ⌘, | Panel settings |
+| ⌘W | Hide the panel |
+| ⌘R | Reload the current mode |
+| ⌘+ / ⌘− / ⌘0 | Zoom |
+| ⇧⌘T | Next Notes theme |
+| ⌥1 – ⌥9 | Quick-paste a clipboard item |
+| ⇧⌘↵ | Copy a calculator result with its breakdown |
+
+## Data & privacy
+Everything stays on your Mac:
+
+| What | Where |
+|---|---|
+| Notes, clipboard, calculator state, attachments, backups | `~/Library/Application Support/BeSide/` |
+| Telegram Web session | `~/Library/WebKit/com.beaburgonio.beside/` |
+| Settings | `defaults read com.beaburgonio.beside` |
+
+The only network requests besides Telegram are:
+- exchange rates from open.er-api.com;
+- link previews, if turned on. These are fetched from the copied link's own site; local and IP addresses are skipped.
+
+## Project layout
+
+| Path | What it is |
+|---|---|
+| `main.swift` | Native app: panel, edge-hover detection, hotkeys, menu-bar item, settings, clipboard watcher, OCR, `spn://` scheme and bridge |
+| `web/` | Notes, Clipboard and Calculators UI (vanilla JS/CSS) |
+| `make_icon.swift` | Draws the app icon |
+| `build.sh` / `install.sh` | Build and install scripts |
+| `test_math.js` / `test_calc.js` | Tests for the notes math engine and the calculators. Run with `node test_math.js && node test_calc.js` |
+| `shot.swift` | Offscreen screenshot harness for the web UI |
+
+## Calculator references
+- Inker LA, et al. New creatinine- and cystatin C–based equations to estimate GFR without race. *N Engl J Med.* 2021;385:1737–49.
+- Cockcroft DW, Gault MH. Prediction of creatinine clearance from serum creatinine. *Nephron.* 1976;16:31–41.
+- Adrogué HJ, Madias NE. Hyponatremia. *N Engl J Med.* 2000;342:1581–9.
+- Wells PS, et al. Derivation of a simple clinical model to categorize patients' probability of pulmonary embolism. *Thromb Haemost.* 2000;83:416–20.
+- Kline JA, et al. Clinical criteria to prevent unnecessary diagnostic testing in emergency department patients with suspected pulmonary embolism. *J Thromb Haemost.* 2004;2:1247–55.
+- Lip GYH, et al. Refining clinical risk stratification for predicting stroke and thromboembolism in atrial fibrillation (CHA₂DS₂-VASc). *Chest.* 2010;137:263–72.
+- Pisters R, et al. A novel user-friendly score (HAS-BLED) to assess 1-year risk of major bleeding in patients with atrial fibrillation. *Chest.* 2010;138:1093–100.
+- Six AJ, et al. Chest pain in the emergency room: value of the HEART score. *Neth Heart J.* 2008;16:191–6.
+- Antman EM, et al. The TIMI risk score for unstable angina/non-ST elevation MI. *JAMA.* 2000;284:835–42.
+- Barbar S, et al. A risk assessment model for the identification of hospitalized medical patients at risk for venous thromboembolism: the Padua Prediction Score. *J Thromb Haemost.* 2010;8:2450–7.
+- Singer M, et al. The Third International Consensus Definitions for Sepsis and Septic Shock (Sepsis-3). *JAMA.* 2016;315:801–10.
+- Lim WS, et al. Defining community acquired pneumonia severity on presentation to hospital (CURB-65). *Thorax.* 2003;58:377–82.
+- Kim WR, et al. MELD 3.0: the Model for End-Stage Liver Disease updated for the modern era. *Gastroenterology.* 2021;161:1887–95.
+- Maddrey WC, et al. Corticosteroid therapy of alcoholic hepatitis. *Gastroenterology.* 1978;75:193–9.
+- Blatchford O, et al. A risk score to predict need for treatment for upper-gastrointestinal haemorrhage. *Lancet.* 2000;356:1318–21.
+- Wu BU, et al. The early prediction of mortality in acute pancreatitis: a large population-based study (BISAP). *Gut.* 2008;57:1698–703.
+- Bendapudi PK, et al. Derivation and external validation of the PLASMIC score for rapid assessment of adults with thrombotic microangiopathies. *Lancet Haematol.* 2017;4:e157–64.
+- Lo GK, et al. Evaluation of pretest clinical score (4 T's) for the diagnosis of heparin-induced thrombocytopenia. *J Thromb Haemost.* 2006;4:759–65.
+- Taylor FB Jr, et al. Towards definition, clinical and laboratory criteria, and a scoring system for disseminated intravascular coagulation. *Thromb Haemost.* 2001;86:1327–30.
+- Burch HB, Wartofsky L. Life-threatening thyrotoxicosis: thyroid storm. *Endocrinol Metab Clin North Am.* 1993;22:263–77.
+- Gladman DD, et al. Systemic Lupus Erythematosus Disease Activity Index 2000. *J Rheumatol.* 2002;29:288–91.
+
+## Credits
+- Inspired by [Slidepad](https://slidepad.app/), [Sidenotes](https://www.apptorium.com/sidenotes), [Antinote](https://antinote.io/) and [Paste](https://pasteapp.io/).
+- Written from scratch; no code from those apps is used.

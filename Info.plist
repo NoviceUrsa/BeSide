@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>com.beaburgonio.beside</string>
+    <key>CFBundleName</key><string>BeSide</string>
+    <key>CFBundleDisplayName</key><string>BeSide</string>
+    <key>CFBundleExecutable</key><string>BeSide</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>2.0</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Telegram uses the microphone for voice messages and calls.</string>
+    <key>NSCameraUsageDescription</key><string>Telegram uses the camera for video messages and calls.</string>
+    <key>NSAppleEventsUsageDescription</key><string>BeSide can send a note to Apple Notes when you ask it to.</string>
+</dict>
+</plist>
