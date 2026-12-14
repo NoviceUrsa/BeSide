@@ -802,6 +802,25 @@ final class LocalBridge: NSObject, WKScriptMessageHandlerWithReply {
                 let r = Refs.importRenal(u)
                 DispatchQueue.main.async { replyHandler(r, nil) }
             }
+        case "refsImportSanford":
+            app.modalActive = true
+            let op = NSOpenPanel()
+            op.allowedContentTypes = [.pdf]
+            op.message = "Choose your copy of the Sanford Guide (PDF). BeSide indexes it on this Mac and opens pages from your file."
+            if let p = Refs.meta("sanford")?["file"] as? String, !p.isEmpty { op.directoryURL = URL(fileURLWithPath: p).deletingLastPathComponent() }
+            NSApp.activate(ignoringOtherApps: true)
+            let ok = op.runModal() == .OK
+            app.modalActive = false
+            app.panel.makeKeyAndOrderFront(nil)
+            guard ok, let u = op.url else { replyHandler(nil, nil); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let r = Refs.importSanford(u)
+                DispatchQueue.main.async { replyHandler(r, nil) }
+            }
+        case "refsOpenSanford":
+            let file = Refs.meta("sanford")?["file"] as? String ?? ""
+            let ok = !file.isEmpty && app.openPDF(file, page: d["page"] as? Int ?? 0, find: d["find"] as? [String] ?? [], caption: str("caption"))
+            replyHandler(ok, nil)
         case "refsDownloadLiverTox":
             Refs.downloadLiverTox { r in replyHandler(r, nil) }
         case "refsLoad": replyHandler(Refs.load(str("name")), nil)
@@ -1201,6 +1220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var localView: WKWebView!    // Notes, Clipboard, Calculators, Calendar
     var refView: WKWebView?      // in-panel viewer for MDCalc / LiverTox / Sanford pages (created when first needed)
     var refOwner: PanelMode?     // the mode whose screen the viewer is covering
+    var pdfRef: PDFRefView?      // in-panel PDF page viewer (Sanford Guide pages from the user's own file)
+    var pdfOwner: PanelMode?
     let bridge = LocalBridge()
     var statusItem: NSStatusItem!
     let hotKeys = HotKeys()
@@ -1272,6 +1293,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         // Developer aid: BESIDE_IMPORT_RENAL=/path/to/book.pdf runs the Renal Drug Handbook import headless, prints the result, exits.
         if let pdf = ProcessInfo.processInfo.environment["BESIDE_IMPORT_RENAL"] {
             DispatchQueue.global().async { print(Refs.importRenal(URL(fileURLWithPath: pdf))); exit(0) }
+            return
+        }
+        // Developer aid: BESIDE_IMPORT_SANFORD=/path/to/guide.pdf builds the Sanford index headless (into BESIDE_REFS_DIR if set), prints the result, exits.
+        if let pdf = ProcessInfo.processInfo.environment["BESIDE_IMPORT_SANFORD"] {
+            DispatchQueue.global().async { print(Refs.importSanford(URL(fileURLWithPath: pdf))); exit(0) }
             return
         }
         // Developer aid: BESIDE_INDEX_LIVERTOX=/folder/with/nxml indexes an already-extracted LiverTox archive, prints the result, exits.
@@ -1475,6 +1501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     func openRef(_ u: URL) {
+        pdfOwner = nil
         let v = ensureRefView()
         v.frame = localView.frame
         if v.url != u { v.load(URLRequest(url: u)) }
@@ -1485,6 +1512,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func closeRef() {
         refOwner = nil
+        applyMode()
+    }
+
+    /// Shows a page of a PDF on this Mac over the current mode, with the search words highlighted.
+    func openPDF(_ path: String, page: Int, find: [String], caption: String) -> Bool {
+        let v: PDFRefView
+        if let x = pdfRef { v = x } else {
+            v = PDFRefView(frame: localView.frame)
+            v.autoresizingMask = [.width, .height]
+            v.isHidden = true
+            v.onBack = { [weak self] in self?.closePDF() }
+            content.addSubview(v, positioned: .below, relativeTo: innerBorder)
+            pdfRef = v
+        }
+        guard v.load(path) else { return false }
+        refOwner = nil
+        pdfOwner = Prefs.mode.isLocal ? Prefs.mode : .refs
+        if Prefs.mode != pdfOwner { Prefs.mode = pdfOwner! }
+        applyMode()
+        v.show(page: page, find: find, caption: caption)
+        panel.makeFirstResponder(v.pdf)
+        return true
+    }
+    func closePDF() {
+        pdfOwner = nil
         applyMode()
     }
 
@@ -1506,6 +1558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         guard let m = target else { return }
         if !Prefs.enabledModes.contains(m) { setMode(m, enabled: true) }
         refOwner = nil
+        pdfOwner = nil
         setPanelMode(m)
         show(mode: .sticky)
         if let (fn, a) = js {
@@ -1724,7 +1777,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let ref = refOwner == m && refView != nil
         refView?.isHidden = !ref
         if ref { refView?.frame = localView.frame }
-        localView.isHidden = !m.isLocal || ref
+        let pdfOn = pdfOwner == m && pdfRef != nil
+        pdfRef?.isHidden = !pdfOn
+        if pdfOn { pdfRef?.frame = localView.frame }
+        localView.isHidden = !m.isLocal || ref || pdfOn
         tabs.selected = Prefs.enabledModes.firstIndex(of: m) ?? 0
         content.layer?.backgroundColor = m.isLocal ? NSColor.clear.cgColor : NSColor.windowBackgroundColor.cgColor
         if m.isLocal { callLocal("SP.setMode", jsonString(m.rawValue)) }
@@ -1738,6 +1794,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     func focusActive() {
+        if pdfOwner == Prefs.mode, let v = pdfRef { panel.makeFirstResponder(v.pdf); return }
         panel.makeFirstResponder(activeWebView)
         if Prefs.mode.isLocal { callLocal("SP.onShow", "") }
     }

@@ -64,8 +64,8 @@ final class Harness: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithRep
         // Med References: read the indexes from $BESIDE_REFS (local checks only; never used for README images)
         case "refsStatus":
             let dir = ProcessInfo.processInfo.environment["BESIDE_REFS"] ?? ""
-            var st: [String: Any] = ["ltProgress": -1]
-            for n in ["renal", "livertox"] where !dir.isEmpty && FileManager.default.fileExists(atPath: dir + "/\(n).json") { st[n] = ["count": 1] }
+            var st: [String: Any] = ["ltProgress": -1, "sfProgress": -1]
+            for n in ["renal", "livertox", "sanford"] where !dir.isEmpty && FileManager.default.fileExists(atPath: dir + "/\(n).json") { st[n] = ["count": 1, "missing": false] }
             replyHandler(st, nil)
         case "refsLoad":
             let dir = ProcessInfo.processInfo.environment["BESIDE_REFS"] ?? ""

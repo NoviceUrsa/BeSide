@@ -2,13 +2,16 @@
 // • Renal dosing: built on this Mac from the user's own copy of The Renal Drug Handbook (PDF). Nothing from the book ships with
 //   BeSide or leaves the Mac; the parsed monographs are stored in ~/Library/Application Support/BeSide/refs/renal.json.
 // • LiverTox (NIDDK, copyright free): downloaded from NCBI's LitArch on request and indexed locally.
-// • Sanford Guide: subscription content, so BeSide opens the official web edition in the panel instead of copying it.
+// • Sanford Guide: subscription content. With the user's own PDF, BeSide keeps only an index on this Mac (table names, drug
+//   names and which page each word is on) and shows pages from the user's file; no text from the guide is stored or shown.
+//   Without the PDF, the Sanford button opens the official web edition in the panel.
 import Cocoa
 import PDFKit
 
 enum Refs {
     static let dir: URL = {
-        let d = Store.dir.appendingPathComponent("refs", isDirectory: true)
+        let d = ProcessInfo.processInfo.environment["BESIDE_REFS_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } // developer aid
+            ?? Store.dir.appendingPathComponent("refs", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }()
@@ -16,13 +19,21 @@ enum Refs {
 
     static func status() -> [String: Any] {
         var out: [String: Any] = [:]
-        for n in ["renal", "livertox"] {
+        for n in ["renal", "livertox", "sanford"] {
             let f = file(n)
             if let a = try? FileManager.default.attributesOfItem(atPath: f.path), let m = meta(n) {
-                out[n] = ["count": m["count"] ?? 0, "source": m["source"] ?? "", "date": ((a[.modificationDate] as? Date) ?? Date()).timeIntervalSince1970 * 1000]
+                if n == "sanford" && (m["v"] as? Int) != 2 { continue } // an older text dump is ignored until the PDF is imported again
+                var e: [String: Any] = ["count": m["count"] ?? 0, "source": m["source"] ?? "", "date": ((a[.modificationDate] as? Date) ?? Date()).timeIntervalSince1970 * 1000]
+                if n == "sanford" {
+                    let p = m["file"] as? String ?? ""
+                    e["file"] = p; e["missing"] = !FileManager.default.fileExists(atPath: p)
+                    e["tables"] = m["tables"] ?? 0; e["drugs"] = m["drugs"] ?? 0
+                }
+                out[n] = e
             }
         }
         out["ltProgress"] = ltProgress
+        out["sfProgress"] = sfProgress
         return out
     }
     static func meta(_ n: String) -> [String: Any]? {
@@ -33,7 +44,8 @@ enum Refs {
         if let d = try? JSONSerialization.data(withJSONObject: m) { try? d.write(to: dir.appendingPathComponent("\(n).meta.json")) }
     }
     static func load(_ name: String) -> String? {
-        guard ["renal", "livertox"].contains(name) else { return nil }
+        guard ["renal", "livertox", "sanford"].contains(name) else { return nil }
+        if name == "sanford" && (meta("sanford")?["v"] as? Int) != 2 { return nil }
         return try? String(contentsOf: file(name), encoding: .utf8)
     }
 
@@ -266,5 +278,261 @@ enum Refs {
         try? data.write(to: file("livertox"), options: .atomic)
         writeMeta("livertox", ["count": out.count, "source": "NCBI LitArch"])
         return ["count": out.count]
+    }
+}
+
+// MARK: - Sanford Guide: an index of the user's own PDF
+// Kept: table numbers and names, the drug names found on each page, and a word -> pages index. Not kept: any text of the guide.
+// Pages are shown from the user's PDF file in a PDF viewer inside the panel.
+extension Refs {
+    static var sfProgress: Double = -1
+
+    /// Table names (52nd ed.), used when the PDF's own heading can't be read cleanly.
+    static let sfTables: [String: (String, String)] = [
+        "1": ("Clinical Approach to Initial Choice of Antimicrobial Therapy", "clinical"), "2": ("Recommended Antimicrobial Agents Against Selected Bacteria", "bacteria"),
+        "3": ("Suggested Duration of Antibiotic Therapy", "duration"), "4A": ("Antibacterial Activity Spectra", "spectra"), "4B": ("Antifungal Activity Spectra", "spectra"),
+        "4C": ("Antiviral Activity Spectra", "spectra"), "5A": ("Multidrug-resistant Gram-positive Bacteria", "resistant"), "5B": ("ESBL-producing Enterobacterales", "resistant"),
+        "5C": ("Carbapenem-resistant Enterobacterales", "resistant"), "5D": ("Highly resistant Pseudomonas aeruginosa", "resistant"), "5E": ("Resistant A. baumannii and S. maltophilia", "resistant"),
+        "6": ("Management of S. aureus Infections", "clinical"), "7": ("Antibiotic Hypersensitivity and Desensitization", "safety"), "8": ("Pregnancy Risk and Safety in Lactation", "safety"),
+        "9A": ("Pharmacologic Features of Antimicrobial Agents", "pharmacology"), "9B": ("Pharmacodynamics of Antibacterials", "pharmacology"), "9C": ("Enzyme- and Transporter-mediated Interactions", "pharmacology"),
+        "10A": ("Antibiotic Dosage and Side Effects", "dosing"), "10B": ("Photosensitivity", "safety"), "10C": ("Aminoglycoside Dosing", "dosing"), "10D": ("Prolonged or Continuous Infusion Dosing", "dosing"),
+        "10E": ("Inhaled Antibiotics", "dosing"), "10F": ("Dosing on ECMO", "dosing"), "10G": ("QTc Prolongation", "safety"), "11A": ("Treatment of Fungal Infections", "clinical"),
+        "11B": ("Antifungal Drugs: Dosage and Adverse Effects", "dosing"), "12A": ("Treatment of Mycobacterial Infections", "clinical"), "12B": ("Antimycobacterial Drug Dosing", "dosing"),
+        "13A": ("Treatment of Parasitic Infections", "clinical"), "13B": ("Antiparasitic Drug Dosing", "dosing"), "13C": ("Parasites that Cause Eosinophilia", "clinical"), "13D": ("Sources of Hard-to-find Antiparasitic Drugs", "reference"),
+        "14A": ("Antiviral Therapy", "clinical"), "14B": ("Antiviral Drugs (non-HIV)", "dosing"), "14C": ("Antiretroviral Therapy for HIV", "clinical"), "14D": ("Antiretroviral Drugs: Adverse Effects", "dosing"),
+        "14E": ("Hepatitis A and B Treatment", "clinical"), "14F": ("Hepatitis C Treatment", "clinical"), "15A": ("Prophylaxis for Selected Bacterial Infections", "prophylaxis"), "15B": ("Surgical Antibiotic Prophylaxis", "prophylaxis"),
+        "15C": ("Endocarditis Prophylaxis", "prophylaxis"), "15D": ("Post-exposure Prophylaxis: HIV, Hepatitis B and C", "prophylaxis"), "15E": ("Prophylaxis in Transplant Recipients", "prophylaxis"),
+        "16": ("Pediatric Dosing", "dosing"), "17A": ("Dosing in Renal Impairment", "renal"), "17B": ("No Renal Dose Adjustment Needed", "renal"), "17C": ("Dosing in Obesity", "dosing"),
+        "17D": ("No Obesity Dose Adjustment Needed", "dosing"), "18": ("Dosing in Hepatic Disease", "hepatic"), "19": ("Treatment of CAPD Peritonitis", "clinical"), "20A": ("Tetanus Prophylaxis", "prophylaxis"),
+        "20B": ("Rabies Post-exposure Prophylaxis", "prophylaxis"), "21": ("Directory of Resources", "reference"), "22": ("Anti-infective Drug–Drug Interactions", "interactions"), "23": ("Generic and Trade Names", "names"),
+    ]
+
+    /// Anti-infectives to look for, on top of the drug names in the renal and LiverTox indexes.
+    static let antimicrobials = """
+    Amikacin,Amoxicillin,Amoxicillin-clavulanate,Ampicillin,Ampicillin-sulbactam,Azithromycin,Aztreonam,Bacitracin,Bedaquiline,Benzathine penicillin,Cefaclor,Cefadroxil,Cefazolin,Cefdinir,Cefepime,Cefiderocol,Cefixime,Cefotaxime,Cefotetan,Cefoxitin,Cefpodoxime,Cefprozil,Ceftaroline,Ceftazidime,Ceftazidime-avibactam,Ceftolozane-tazobactam,Ceftriaxone,Cefuroxime,Cephalexin,Chloramphenicol,Ciprofloxacin,Clarithromycin,Clindamycin,Clofazimine,Colistin,Cotrimoxazole,Trimethoprim-sulfamethoxazole,Dalbavancin,Daptomycin,Delafloxacin,Dicloxacillin,Doxycycline,Eravacycline,Ertapenem,Erythromycin,Ethambutol,Ethionamide,Fidaxomicin,Flucloxacillin,Fosfomycin,Fusidic acid,Gentamicin,Imipenem,Imipenem-relebactam,Isoniazid,Lefamulin,Levofloxacin,Linezolid,Meropenem,Meropenem-vaborbactam,Methenamine,Metronidazole,Minocycline,Moxifloxacin,Mupirocin,Nafcillin,Nitrofurantoin,Ofloxacin,Omadacycline,Oritavancin,Oxacillin,Penicillin,Piperacillin-tazobactam,Plazomicin,Polymyxin B,Pretomanid,Pyrazinamide,Quinupristin-dalfopristin,Rifabutin,Rifampin,Rifampicin,Rifapentine,Rifaximin,Secnidazole,Streptomycin,Sulbactam-durlobactam,Tedizolid,Teicoplanin,Telavancin,Tetracycline,Tigecycline,Tinidazole,Tobramycin,Trimethoprim,Vancomycin,Sulfadiazine,Dapsone,Cycloserine,Aminosalicylic acid,Amphotericin B,Anidulafungin,Caspofungin,Micafungin,Rezafungin,Fluconazole,Itraconazole,Isavuconazonium,Isavuconazole,Posaconazole,Voriconazole,Flucytosine,Griseofulvin,Terbinafine,Ibrexafungerp,Nystatin,Clotrimazole,Acyclovir,Valacyclovir,Famciclovir,Ganciclovir,Valganciclovir,Foscarnet,Cidofovir,Letermovir,Maribavir,Oseltamivir,Zanamivir,Peramivir,Baloxavir,Remdesivir,Nirmatrelvir,Molnupiravir,Ribavirin,Tecovirimat,Entecavir,Tenofovir,Tenofovir alafenamide,Tenofovir disoproxil,Lamivudine,Emtricitabine,Abacavir,Zidovudine,Efavirenz,Rilpivirine,Doravirine,Etravirine,Nevirapine,Dolutegravir,Bictegravir,Raltegravir,Elvitegravir,Cabotegravir,Darunavir,Atazanavir,Lopinavir,Ritonavir,Cobicistat,Maraviroc,Lenacapavir,Fostemsavir,Ibalizumab,Sofosbuvir,Ledipasvir,Velpatasvir,Voxilaprevir,Glecaprevir,Pibrentasvir,Elbasvir,Grazoprevir,Albendazole,Mebendazole,Ivermectin,Praziquantel,Pyrantel,Niclosamide,Nitazoxanide,Artemether,Artemether-lumefantrine,Artesunate,Atovaquone,Atovaquone-proguanil,Chloroquine,Hydroxychloroquine,Mefloquine,Primaquine,Tafenoquine,Quinine,Quinidine,Pentamidine,Miltefosine,Benznidazole,Nifurtimox,Paromomycin,Iodoquinol,Diethylcarbamazine,Triclabendazole,Pyrimethamine,Leucovorin,Bezlotoxumab,Palivizumab,Nirsevimab
+    """.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Things in the LiverTox / renal lists that are ordinary words in an antibiotic guide.
+    static let notDrugs: Set<String> = ["iron", "zinc", "oxygen", "alcohol", "water", "salt", "tea", "green tea", "coffee", "glucose", "dextrose", "saline", "heparin flush", "vitamin", "vitamins", "protein", "bile", "food", "milk", "sugar", "honey", "garlic", "ginger", "aloe", "copper", "silver", "gold", "lead", "arsenic", "carbon", "sulfur", "general", "overview", "antibiotics", "antiviral", "antifungal"]
+    static let stop: Set<String> = ["the", "and", "for", "with", "not", "are", "see", "use", "may", "from", "that", "this", "have", "has", "was", "were", "been", "also", "than", "then", "into", "when", "who", "per", "but", "can", "its", "all", "any", "one", "two", "other", "only", "such", "more", "most", "some", "each", "which", "after", "before", "over", "under", "there", "their", "these", "those", "will", "should", "would", "could", "does", "did", "had", "you", "our", "his", "her", "they", "them", "what", "where", "why", "how"]
+    static let shortOK: Set<String> = ["tb", "hd", "pd", "gi", "cf", "ra", "uc"]
+
+    static let saltRe = try! NSRegularExpression(pattern: "\\b(hydrochloride|hcl|sodium|potassium|calcium|magnesium|maleate|mesilate|mesylate|tartrate|succinate|fumarate|citrate|phosphate|sulfate|sulphate|acetate|besilate|besylate|bromide|chloride|dipivoxil|disoproxil|fosamil|medoxomil|cilexetil|etexilate|dihydrate|monohydrate|trihydrate|hyclate|pivoxil|axetil|lysine|hydrobromide|dipropionate|propionate|valerate|furoate|lmwh|oral|parenteral|iv|im)\\b")
+    /// Same as key() in refs.js, so the panel can look a drug up by the names it already uses.
+    static func drugKey(_ s: String) -> String {
+        var t = s.lowercased().replacingOccurrences(of: "\\(.*?\\)", with: " ", options: .regularExpression)
+        t = saltRe.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: " ")
+        return t.replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+    static func flat(_ s: String) -> String {
+        " " + s.lowercased().replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces) + " "
+    }
+    static func cleanTitle(_ s: String) -> String {
+        let t = s.replacingOccurrences(of: "[^A-Za-z &,/\\-]", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: " -,/&"))
+        guard t.filter({ $0.isLetter }).count >= 8 else { return "" }
+        return String(t.prefix(70)).capitalized
+    }
+    /// A page's text; scanned pages without a text layer are read with on-device OCR.
+    static func pageText(_ p: PDFPage) -> String {
+        let s = p.string ?? ""
+        if s.unicodeScalars.filter({ CharacterSet.letters.contains($0) }).count >= 150 { return s }
+        let b = p.bounds(for: .mediaBox)
+        let scale = 2200 / max(b.width, b.height, 1)
+        let img = p.thumbnail(of: NSSize(width: b.width * scale, height: b.height * scale), for: .mediaBox)
+        guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return s }
+        let o = FilesIndex.recognize(cg)
+        return o.count > s.count ? o : s
+    }
+
+    static func importSanford(_ url: URL) -> [String: Any] {
+        guard let doc = PDFDocument(url: url), doc.pageCount > 0 else { return ["error": "That file couldn't be opened as a PDF."] }
+        if doc.isLocked { return ["error": "That PDF is password-protected. Remove the password in Preview, then import it again."] }
+        sfProgress = 0
+        defer { sfProgress = -1 }
+        let n = doc.pageCount
+
+        // Drug names to look for
+        var vocab: [String: String] = [:] // key -> display name
+        func addName(_ name: String) {
+            let k = drugKey(name)
+            guard k.count >= 4, k.count <= 40, !notDrugs.contains(k), vocab[k] == nil else { return }
+            vocab[k] = name.replacingOccurrences(of: "\\s*\\(.*?\\)", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        }
+        antimicrobials.forEach(addName)
+        for src in ["renal", "livertox"] {
+            if let d = try? Data(contentsOf: file(src)), let arr = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] {
+                for r in arr { if let nm = r["name"] as? String { addName(nm) } }
+            }
+        }
+        let single = vocab.keys.filter { !$0.contains(" ") }
+        let multi = vocab.keys.filter { $0.contains(" ") }
+
+        // Running headers look like "TABLE 10A" (headings are in capitals; references in the text are "Table 10A")
+        let headerRe = try! NSRegularExpression(pattern: "TABLE\\s*(\\d{1,2})\\s?([A-H])?(?![0-9A-Za-z])([^\\n]*)")
+        var pageTable = [Int](repeating: -1, count: n)
+        var tables: [[String: Any]] = []
+        var tableIdx: [String: Int] = [:]
+        var drugPages: [String: [[Int]]] = [:]
+        var kw: [String: Set<Int>] = [:]
+        var wordTotal: [String: Int] = [:]
+        var offsets: [Int: Int] = [:]
+        var head = ""
+        var cur = -1
+        for i in 0..<n {
+            autoreleasepool {
+                guard let p = doc.page(at: i) else { return }
+                let s = pageText(p)
+                if i < 8 { head += String(s.prefix(4000)) + "\n" }
+                let ns = s as NSString
+                var found: NSTextCheckingResult?
+                for r in [NSRange(location: 0, length: min(320, ns.length)), NSRange(location: max(0, ns.length - 200), length: min(200, ns.length))] {
+                    if let m = headerRe.firstMatch(in: s, range: r) { found = m; break }
+                }
+                if let m = found {
+                    let id = ns.substring(with: m.range(at: 1)) + (m.range(at: 2).location != NSNotFound ? ns.substring(with: m.range(at: 2)) : "")
+                    if let ti = tableIdx[id] { cur = ti } else {
+                        var title = sfTables[id]?.0 ?? ""
+                        if title.isEmpty, m.range(at: 3).location != NSNotFound { title = cleanTitle(ns.substring(with: m.range(at: 3))) }
+                        tables.append(["t": id, "T": title, "c": sfTables[id]?.1 ?? "", "a": i, "b": i])
+                        cur = tables.count - 1; tableIdx[id] = cur
+                    }
+                }
+                if cur >= 0 { pageTable[i] = cur; tables[cur]["b"] = max(tables[cur]["b"] as? Int ?? i, i) }
+                // printed page number: a line that is only a number, at the top or bottom of the page
+                let lines = s.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                for l in Array(lines.prefix(2)) + Array(lines.suffix(2)) {
+                    if l.count <= 4, let v = Int(l), v > 0 { offsets[v - i, default: 0] += 1; break }
+                }
+                // words and drug names
+                let f = flat(s)
+                var freq: [String: Int] = [:]
+                for w in f.split(separator: " ") where w.count >= 2 && w.count <= 30 { freq[String(w), default: 0] += 1 }
+                for (w, c) in freq where (w.count >= 3 || shortOK.contains(w)) && !stop.contains(w) && w.contains(where: { $0.isLetter }) {
+                    kw[w, default: []].insert(i); wordTotal[w, default: 0] += c
+                }
+                for k in single { if let c = freq[k] { drugPages[k, default: []].append([i, c]) } }
+                for k in multi {
+                    let c = f.components(separatedBy: " " + k + " ").count - 1
+                    if c > 0 { drugPages[k, default: []].append([i, c]) }
+                }
+            }
+            sfProgress = Double(i + 1) / Double(n)
+        }
+        // A "drug" found on most pages is an ordinary word; one-off OCR noise is dropped from the word index.
+        let limit = n < 10 ? n : max(8, n * 6 / 10)
+        var drugs: [String: Any] = [:]
+        for (k, ps) in drugPages where ps.count <= limit { drugs[k] = ["n": vocab[k] ?? k, "p": ps] }
+        var words: [String: [Int]] = [:]
+        for (w, ps) in kw where (wordTotal[w] ?? 0) >= 2 || (w.count >= 4 && w.allSatisfy({ $0.isLetter })) { words[w] = ps.sorted() }
+        guard !drugs.isEmpty || !words.isEmpty else { return ["error": "No text could be read from that PDF."] }
+        let best = offsets.max { $0.value < $1.value }
+        let off: Any = (best.map { $0.value >= max(3, n / 20) } ?? false) ? best!.key : NSNull()
+        var edition = ""
+        if let m = try? NSRegularExpression(pattern: "\\b(\\d{2})\\s?(st|nd|rd|th)\\s+(?:ed\\b|edition)", options: .caseInsensitive).firstMatch(in: head, range: NSRange(head.startIndex..., in: head)),
+           let r1 = Range(m.range(at: 1), in: head), let r2 = Range(m.range(at: 2), in: head) { edition = "\(head[r1])\(head[r2].lowercased()) ed." }
+        let name = head.range(of: "sanford", options: .caseInsensitive) != nil ? "Sanford Guide" : url.deletingPathExtension().lastPathComponent
+        let out: [String: Any] = ["v": 2, "name": name, "edition": edition, "file": url.path, "n": n, "off": off, "tables": tables, "pt": pageTable, "drugs": drugs, "kw": words]
+        guard let data = try? JSONSerialization.data(withJSONObject: out) else { return ["error": "The index couldn't be saved."] }
+        try? data.write(to: file("sanford"), options: .atomic)
+        writeMeta("sanford", ["v": 2, "count": n, "tables": tables.count, "drugs": drugs.count, "source": edition.isEmpty ? name : "\(name), \(edition)", "file": url.path])
+        return ["count": n, "tables": tables.count, "drugs": drugs.count]
+    }
+}
+
+// MARK: - In-panel PDF page viewer
+final class KeyPDFView: PDFView {
+    var onEscape: (() -> Void)?
+    override func keyDown(with e: NSEvent) {
+        if e.keyCode == 53 || (e.keyCode == 33 && e.modifierFlags.contains(.command)) { onEscape?(); return } // Esc, ⌘[
+        super.keyDown(with: e)
+    }
+}
+
+final class PDFRefView: NSView {
+    let pdf = KeyPDFView()
+    private(set) var path = ""
+    var onBack: (() -> Void)?
+    private var cap: NSButton!
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        pdf.frame = bounds
+        pdf.autoresizingMask = [.width, .height]
+        pdf.autoScales = true
+        pdf.displayMode = .singlePageContinuous
+        pdf.displaysPageBreaks = true
+        pdf.backgroundColor = .windowBackgroundColor
+        pdf.onEscape = { [weak self] in self?.onBack?() }
+        addSubview(pdf)
+        cap = pill("", nil)
+        let bar = NSStackView(views: [pill("‹ BeSide", #selector(goBack)), pill("Open in Preview", #selector(openFile)), cap])
+        bar.orientation = .horizontal
+        bar.spacing = 6
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            bar.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            bar.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func title(_ t: String) -> NSAttributedString {
+        NSAttributedString(string: "  \(t)  ", attributes: [.foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])
+    }
+    private func pill(_ t: String, _ a: Selector?) -> NSButton {
+        let b = NSButton(title: t, target: a == nil ? nil : self, action: a)
+        b.isBordered = false
+        b.wantsLayer = true
+        b.layer?.backgroundColor = NSColor(red: 20 / 255, green: 24 / 255, blue: 34 / 255, alpha: 0.88).cgColor
+        b.layer?.cornerRadius = 14
+        b.attributedTitle = title(t)
+        b.lineBreakMode = .byTruncatingTail
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        b.setContentCompressionResistancePriority(t.isEmpty ? .defaultLow : .required, for: .horizontal)
+        return b
+    }
+    @objc private func goBack() { onBack?() }
+    @objc private func openFile() { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+
+    func load(_ p: String) -> Bool {
+        if p == path, pdf.document != nil { return true }
+        guard FileManager.default.fileExists(atPath: p), let d = PDFDocument(url: URL(fileURLWithPath: p)) else { return false }
+        pdf.document = d
+        path = p
+        return true
+    }
+
+    /// Go to a page and highlight the search words on it.
+    func show(page i: Int, find: [String], caption: String) {
+        guard let d = pdf.document, d.pageCount > 0, let pg = d.page(at: max(0, min(i, d.pageCount - 1))) else { return }
+        var sels: [PDFSelection] = []
+        if let s = pg.string, !s.isEmpty {
+            let ns = s as NSString
+            for term in find where term.count >= 3 {
+                var r = NSRange(location: 0, length: ns.length)
+                while sels.count < 80 {
+                    let f = ns.range(of: term, options: [.caseInsensitive, .diacriticInsensitive], range: r)
+                    if f.location == NSNotFound { break }
+                    if let sel = pg.selection(for: f) { sel.color = NSColor.systemYellow.withAlphaComponent(0.6); sels.append(sel) }
+                    let next = f.location + max(f.length, 1)
+                    r = NSRange(location: next, length: ns.length - next)
+                }
+            }
+        }
+        pdf.highlightedSelections = sels.isEmpty ? nil : sels
+        cap.attributedTitle = title(caption)
+        cap.isHidden = caption.isEmpty
+        pdf.layoutDocumentView()
+        pdf.go(to: pg)
+        if let f = sels.first {
+            DispatchQueue.main.async {
+                let b = f.bounds(for: pg)
+                self.pdf.go(to: NSRect(x: b.minX, y: b.minY - 160, width: max(b.width, 1), height: b.height + 320), on: pg)
+            }
+        }
     }
 }

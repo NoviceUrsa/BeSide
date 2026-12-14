@@ -1,5 +1,6 @@
 // BeSide — Med References mode: one search over renal dosing (built from your own copy of The Renal Drug Handbook),
-// LiverTox (NIDDK) and a shortcut to the Sanford Guide web edition. Pure helpers are exported for node tests.
+// LiverTox (NIDDK) and the Sanford Guide (an index of your own PDF; pages open from your file, or the web edition).
+// Pure helpers are exported for node tests.
 'use strict';
 (() => {
 const HAS_DOM = typeof document !== 'undefined';
@@ -72,17 +73,109 @@ const LT = {
 };
 const ltTone = (s) => ({ A: 'bad', B: 'bad', C: 'warn', D: 'warn', E: 'ok', X: '' })[String(s || '').charAt(0)] || '';
 
-if (!HAS_DOM) { module.exports = { key, aliases, renalRows, bandFor, rrtRows, LT }; return; }
+// ── Sanford Guide index: {tables:[{t,T,c,a,b}], pt:[table per page], drugs:{key:{n,p:[[page,count]]}}, kw:{word:[pages]}, off}
+/** The printed page number for PDF page i (or its PDF page number when the printed one isn't known). */
+function sfLabel(SF, i) {
+  if (SF && SF.off != null) { const p = i + SF.off; return p > 0 ? 'p. ' + p : 'PDF p. ' + (i + 1); }
+  return 'p. ' + (i + 1);
+}
+const sfNorm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const CAT_W = { dosing: 1.6, renal: 1.4, interactions: 1.25, hepatic: 1.2, spectra: 1.1, safety: 1.1 };
+/** Page hits grouped by the table they're in, best first: [{t, T, c, first, pages, more}]. */
+function sfGroup(SF, scores, maxGroups = 8, maxPages = 12) {
+  const g = new Map();
+  for (const [i, s] of scores) {
+    const ti = SF.pt && SF.pt[i] != null ? SF.pt[i] : -1;
+    let e = g.get(ti);
+    if (!e) {
+      const tb = ti >= 0 ? SF.tables[ti] : null;
+      e = { t: tb ? tb.t : '', T: tb ? (tb.T || 'Table ' + tb.t) : 'Other pages', c: tb ? tb.c : '', first: tb ? tb.a : i, all: [], score: 0, top: 0 };
+      g.set(ti, e);
+    }
+    e.all.push([i, s]); e.score += s; e.top = Math.max(e.top, s);
+  }
+  return [...g.values()].map((e) => {
+    e.all.sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    const pages = e.all.slice(0, maxPages).map((p) => p[0]).sort((a, b) => a - b);
+    return { t: e.t, T: e.T, c: e.c, first: e.first, best: e.all[0][0], pages, more: Math.max(0, e.all.length - maxPages), rank: e.top * 2 + e.score };
+  }).sort((a, b) => b.rank - a.rank).slice(0, maxGroups);
+}
+function sfDrugScores(SF, d, weight, add) {
+  for (const [i, c] of d.p) {
+    const ti = SF.pt ? SF.pt[i] : -1;
+    const w = ti >= 0 && SF.tables[ti] ? (CAT_W[SF.tables[ti].c] || 1) : 1;
+    add(i, weight * (1 + Math.log2(c)) * w * 10);
+  }
+}
+const sfTerms = (d) => { const k = key(d.n); return [d.n, ...(k.includes(' ') ? [k.split(' ')[0]] : [])]; };
+/** Search the index: drug names first, then table names, then words. */
+function sfSearch(SF, q) {
+  const qn = sfNorm(q), qk = key(q) || qn;
+  const res = { drugs: [], tables: [], groups: [], terms: [] };
+  if (!SF || qn.length < 2) return res;
+  const dm = [];
+  for (const [k, d] of Object.entries(SF.drugs || {})) {
+    let s = 0;
+    if (k === qk || k === qn) s = 100;
+    else if (qn.length >= 3 && k.startsWith(qn)) s = 60 - Math.min(k.length - qn.length, 30);
+    else if (qn.length >= 4 && (' ' + k).includes(' ' + qn)) s = 25;
+    if (s) dm.push([s, k, d]);
+  }
+  dm.sort((a, b) => b[0] - a[0] || a[1].length - b[1].length);
+  const use = dm.length && dm[0][0] === 100 ? dm.slice(0, 1) : dm.slice(0, 3);
+  const scores = new Map();
+  const add = (i, s) => scores.set(i, (scores.get(i) || 0) + s);
+  for (const [s, , d] of use) { res.drugs.push(d.n); res.terms.push(...sfTerms(d)); sfDrugScores(SF, d, s / 100, add); }
+  for (const tb of SF.tables || []) {
+    const id = String(tb.t).toLowerCase();
+    if ((qn.length >= 3 && sfNorm(tb.T).includes(qn)) || qn === 'table ' + id || (qn === id && /\d/.test(qn))) res.tables.push(tb);
+  }
+  const words = qn.split(' ').filter((w) => w.length >= 2);
+  if (!use.length || words.length > 1) {
+    let set = null;
+    words.forEach((w, wi) => {
+      let pages = SF.kw && SF.kw[w] ? new Set(SF.kw[w]) : null;
+      if (wi === words.length - 1 && w.length >= 3) { // the word being typed also matches longer words
+        const s = new Set(pages || []);
+        for (const [k, v] of Object.entries(SF.kw || {})) if (k.length > w.length && k.startsWith(w)) v.forEach((x) => s.add(x));
+        pages = s;
+      }
+      pages = pages || new Set();
+      set = set ? new Set([...set].filter((x) => pages.has(x))) : pages;
+    });
+    if (set && set.size) { for (const i of set) add(i, 4); res.terms.push(...words.filter((w) => w.length >= 3)); }
+  }
+  res.groups = sfGroup(SF, [...scores]);
+  return res;
+}
+/** Where a drug (by any of its names) appears in the guide. */
+function sfForDrug(SF, names) {
+  const res = { drugs: [], tables: [], groups: [], terms: [] };
+  if (!SF || !SF.drugs) return res;
+  for (const n of names) {
+    const d = SF.drugs[key(n)] || SF.drugs[sfNorm(n)];
+    if (!d) continue;
+    const scores = new Map();
+    sfDrugScores(SF, d, 1, (i, s) => scores.set(i, (scores.get(i) || 0) + s));
+    res.drugs.push(d.n); res.terms = sfTerms(d); res.groups = sfGroup(SF, [...scores], 10, 10);
+    break;
+  }
+  return res;
+}
+
+if (!HAS_DOM) { module.exports = { key, aliases, renalRows, bandFor, rrtRows, LT, sfLabel, sfGroup, sfSearch, sfForDrug }; return; }
 
 // ───────────── UI ─────────────
 const { $, esc, native, toast } = window.SPX;
 let R = null;          // saved UI state
-let RENAL = null, LTX = null, IDX = null;
+let RENAL = null, LTX = null, IDX = null, SF = null;
+let SF_TERMS = []; // words to highlight on the Sanford page that opens next
 let ST = {};
 let poll = null;
 let saveT = null;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => native({ type: 'save', name: 'refs', data: JSON.stringify(R) }), 400); };
 const SANFORD = 'https://webedition.sanfordguide.com/';
+const sfReady = () => !!(SF && ST.sanford && !ST.sanford.missing);
 const ICON = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>', back: '<path d="M15 18l-6-6 6-6"/>',
   kidney: '<path d="M9 4c-3 0-5 3-5 7s2 9 5 9 3-3 3-5-2-3-2-5 1-3 1-4-1-2-2-2z"/><path d="M15 4c3 0 5 3 5 7s-2 9-5 9"/>',
@@ -150,6 +243,11 @@ function crclHtml() {
 
 function setupHtml() {
   const parts = [];
+  const sp = ST.sfProgress;
+  if (!SF || (ST.sanford && ST.sanford.missing) || sp >= 0) {
+    const moved = SF && ST.sanford && ST.sanford.missing;
+    parts.push(`<div class="rx-setup"><div class="ic s">${svg('book')}</div><div><b>Sanford Guide</b><span>${moved ? 'Your Sanford PDF was moved or renamed. Import it again so its pages can open.' : 'Import your PDF to search its tables offline. BeSide keeps only an index on this Mac (table and drug names, and which page each word is on); pages open from your own file.'}</span>${sp >= 0 ? `<em class="rx-prog s"><i style="width:${Math.round(sp * 100)}%"></i></em><small>Indexing page ${Math.round(sp * (ST.sfPages || 0)) || ''}… ${Math.round(sp * 100)}%</small>` : ''}</div>${sp >= 0 ? '' : '<button class="rx-btn" data-rx="sf-import">Import PDF…</button>'}</div>`);
+  }
   if (!RENAL) parts.push(`<div class="rx-setup"><div class="ic k">${svg('kidney')}</div><div><b>Renal dosing</b><span>Import your copy of <i>The Renal Drug Handbook</i> (PDF). BeSide reads it on this Mac and keeps the index here; the book isn't uploaded or shared.</span></div><button class="rx-btn" data-rx="import">Import PDF…</button></div>`);
   if (!LTX) {
     const p = ST.ltProgress;
@@ -160,9 +258,9 @@ function setupHtml() {
 
 function homeHtml() {
   return `<div class="rx">
-    <div class="rx-top"><div class="rx-title">Med References</div><button class="rx-icon" data-rx="sanford" title="Sanford Guide (opens the web edition here; needs your subscription)">${svg('book')}<span>Sanford</span></button></div>
-    <label class="rx-search">${svg('search')}<input id="rq" placeholder="Search a drug — renal dose, liver injury" value="${esc(R.q || '')}" autocomplete="off" spellcheck="false"></label>
-    <div class="rx-chips">${[['all', 'All'], ['renal', 'Renal dosing'], ['lt', 'LiverTox']].map(([k, l]) => `<button class="${R.src === k ? 'on' : ''}" data-src="${k}">${l}</button>`).join('')}</div>
+    <div class="rx-top"><div class="rx-title">Med References</div><button class="rx-icon" data-rx="sanford" title="${sfReady() ? 'Open your Sanford Guide' : 'Sanford Guide (opens the web edition here; needs your subscription)'}">${svg('book')}<span>Sanford</span></button></div>
+    <label class="rx-search">${svg('search')}<input id="rq" placeholder="${SF ? 'Search a drug, infection or Sanford table' : 'Search a drug — renal dose, liver injury'}" value="${esc(R.q || '')}" autocomplete="off" spellcheck="false"></label>
+    <div class="rx-chips">${[['all', 'All'], ['renal', 'Renal dosing'], ['lt', 'LiverTox'], ...(SF ? [['sf', 'Sanford']] : [])].map(([k, l]) => `<button class="${R.src === k ? 'on' : ''}" data-src="${k}">${l}</button>`).join('')}</div>
     ${crclHtml()}
     ${setupHtml()}
     <div id="rx-list">${listHtml()}</div>
@@ -170,20 +268,51 @@ function homeHtml() {
   </div>`;
 }
 
+function sfPages(g) {
+  return `<div class="rx-pgs">${g.pages.map((i) => `<button data-sf="${i}" data-cap="${esc((g.t ? 'Table ' + g.t + ' · ' : '') + sfLabel(SF, i))}">${esc(sfLabel(SF, i).replace(/^p\. /, ''))}</button>`).join('')}${g.more ? `<span>+${g.more} more</span>` : ''}</div>`;
+}
+function sfGroupsHtml(res) {
+  return res.groups.map((g) => `<div class="rx-sfg"><button class="rx-sft" data-sf="${g.best}" data-cap="${esc((g.t ? 'Table ' + g.t + ' · ' : '') + sfLabel(SF, g.best))}">${g.t ? `<em class="tag sf">Table ${esc(g.t)}</em>` : '<em class="tag sf">Pages</em>'}<span>${esc(g.T)}</span></button>${sfPages(g)}</div>`).join('');
+}
+function sfHead() {
+  return `<div class="rx-sfh"><span class="ic s sm">${svg('book')}</span><b>${esc(SF.name || 'Sanford Guide')}</b><small>${esc(SF.edition || '')}</small><button class="rx-link" data-rx="sanford-web">Web edition</button></div>`;
+}
+/** Sanford results for the search box. */
+function sfListHtml(q) {
+  if (!SF) return '';
+  if (!q) {
+    if (R.src !== 'sf') return '';
+    SF_TERMS = [];
+    return `${sfHead()}<div class="rx-list">${(SF.tables || []).map((tb) => `<button class="rx-row sf" data-sf="${tb.a}" data-cap="${esc('Table ' + tb.t + ' · ' + sfLabel(SF, tb.a))}"><em class="tag sf">Table ${esc(tb.t)}</em><span class="n">${esc(tb.T || '')}</span><span class="pg">${esc(sfLabel(SF, tb.a))}</span></button>`).join('')}</div>`;
+  }
+  const res = sfSearch(SF, q);
+  if (!res.groups.length && !res.tables.length) return '';
+  SF_TERMS = res.terms;
+  return `${sfHead()}
+    ${res.tables.length ? `<div class="rx-list">${res.tables.map((tb) => `<button class="rx-row sf" data-sf="${tb.a}" data-cap="${esc('Table ' + tb.t + ' · ' + sfLabel(SF, tb.a))}"><em class="tag sf">Table ${esc(tb.t)}</em><span class="n">${esc(tb.T || '')}</span><span class="pg">${esc(sfLabel(SF, tb.a))}</span></button>`).join('')}</div>` : ''}
+    ${res.drugs.length ? `<div class="rx-sfd">Pages that mention <b>${res.drugs.map(esc).join('</b>, <b>')}</b></div>` : ''}
+    ${sfGroupsHtml(res)}`;
+}
+
 function listHtml() {
-  if (!IDX || !IDX.length) return '';
-  const list = results();
-  if (!list.length) return `<div class="rx-empty">No match for “${esc(R.q)}”.${R.q ? ` <button class="rx-link" data-rx="sanford-q">Look it up in Sanford</button>` : ''}</div>`;
+  const q = (R.q || '').trim();
+  const list = R.src === 'sf' || !IDX ? [] : results();
+  const sf = R.src === 'all' || R.src === 'sf' ? sfListHtml(q) : '';
+  if (!list.length && !sf) {
+    if (!q) return '';
+    return `<div class="rx-empty">No match for “${esc(q)}”. <button class="rx-link" data-rx="sanford-q">Look it up in the Sanford web edition</button></div>`;
+  }
+  if (!list.length) return sf;
   const cr = parseFloat(R.crcl);
-  return `<div class="rx-list">${list.map((e) => {
+  return `<div class="rx-list">${list.slice(0, q && sf ? 12 : 80).map((e) => {
     let hint = '';
     if (e.renal && cr >= 0) {
       const rr = renalRows(e.renal.s.renal).rows, i = bandFor(rr, cr);
       if (i >= 0) hint = `<span class="rx-hint">${esc(rr[i].text.slice(0, 120))}</span>`;
     }
     return `<button class="rx-row" data-open="${esc(e.k)}"><span class="n">${esc(e.name)}</span>
-      <span class="b">${e.renal ? '<em class="tag k">Renal</em>' : ''}${e.lt ? `<em class="tag lt ${ltTone(e.lt.score)}">${e.lt.score ? 'LiverTox ' + esc(e.lt.score) : 'LiverTox'}</em>` : ''}</span>${hint}</button>`;
-  }).join('')}</div>`;
+      <span class="b">${e.renal ? '<em class="tag k">Renal</em>' : ''}${e.lt ? `<em class="tag lt ${ltTone(e.lt.score)}">${e.lt.score ? 'LiverTox ' + esc(e.lt.score) : 'LiverTox'}</em>` : ''}${SF && sfForDrug(SF, e.al).groups.length ? '<em class="tag sf">Sanford</em>' : ''}</span>${hint}</button>`;
+  }).join('')}</div>${sf}`;
 }
 
 function para(text) {
@@ -235,14 +364,24 @@ function ltHtml(l) {
   </section>`;
 }
 
+function sfCardHtml(res) {
+  if (!SF) return '';
+  SF_TERMS = res.terms;
+  return `<section class="rx-card sf"><div class="rx-ch"><span class="ic s">${svg('book')}</span><b>${esc(SF.name || 'Sanford Guide')}</b><small>${esc(SF.edition || '')}</small></div>
+    ${res.groups.length ? `<div class="rx-p dim">Tables and pages that mention ${esc(res.drugs[0])}. Tap one to open the page in your PDF.</div>${sfGroupsHtml(res)}` : '<div class="rx-p dim">Not found under this name in your Sanford PDF. Try searching a brand or class name from the Med References search.</div>'}
+  </section>`;
+}
+
 function detailHtml(e) {
+  const sf = SF ? sfForDrug(SF, [e.name, ...e.al]) : null;
   return `<div class="rx">
     <div class="rx-top"><button class="rx-icon" data-rx="back" title="Back  Esc">${svg('back')}</button><div class="rx-title">${esc(e.name)}</div>
-      <button class="rx-icon" data-rx="sanford-q" title="Look this drug up in Sanford">${svg('book')}<span>Sanford</span></button></div>
+      <button class="rx-icon" data-rx="sanford-q" title="${sf && sf.groups.length ? 'Open the most relevant Sanford page' : 'Look this drug up in Sanford'}">${svg('book')}<span>Sanford</span></button></div>
     ${e.renal ? crclHtml() : ''}
     ${e.renal ? renalHtml(e.renal) : '<div class="rx-p dim">Not in your Renal Drug Handbook index.</div>'}
     ${e.lt ? ltHtml(e.lt) : (LTX ? '<div class="rx-p dim">No LiverTox entry under this name.</div>' : '')}
-    <p class="rx-disc">Renal dosing is from your copy of <i>The Renal Drug Handbook</i> (5th ed., UK Renal Pharmacy Group), based on Cockcroft–Gault creatinine clearance. LiverTox: National Institute of Diabetes and Digestive and Kidney Diseases.</p>
+    ${sf ? sfCardHtml(sf) : ''}
+    <p class="rx-disc">Renal dosing is from your copy of <i>The Renal Drug Handbook</i> (5th ed., UK Renal Pharmacy Group), based on Cockcroft–Gault creatinine clearance. LiverTox: National Institute of Diabetes and Digestive and Kidney Diseases.${SF ? ' Sanford pages open from your own copy of the guide.' : ''}</p>
   </div>`;
 }
 
@@ -250,6 +389,10 @@ async function loadData() {
   ST = (await native({ type: 'refsStatus' })) || {};
   if (ST.renal && !RENAL) { try { RENAL = JSON.parse(await native({ type: 'refsLoad', name: 'renal' })); } catch (e) { RENAL = null; } }
   if (ST.livertox && !LTX) { try { LTX = JSON.parse(await native({ type: 'refsLoad', name: 'livertox' })); } catch (e) { LTX = null; } }
+  if (ST.sanford && !SF) { try { SF = JSON.parse(await native({ type: 'refsLoad', name: 'sanford' })); } catch (e) { SF = null; } }
+  if (!ST.sanford) SF = null;
+  if (SF) ST.sfPages = SF.n;
+  if (R && R.src === 'sf' && !SF) R.src = 'all';
   buildIndex();
 }
 
@@ -263,6 +406,8 @@ function click(e) {
   if (r) { R.rrt = r.dataset.rrt; save(); const keep = $('#main').scrollTop; render(); $('#main').scrollTop = keep; return; }
   const ref = t.closest('[data-ref]');
   if (ref) { native({ type: 'openRef', url: ref.dataset.ref }); return; }
+  const sp = t.closest('[data-sf]');
+  if (sp) { openSF(+sp.dataset.sf, sp.dataset.cap || ''); return; }
   const cp = t.closest('[data-copy]');
   if (cp) {
     const ent = IDX.find((x) => x.k === R.open);
@@ -275,9 +420,28 @@ function click(e) {
   if (!a) return;
   switch (a.dataset.rx) {
     case 'back': R.open = null; save(); render(); break;
-    case 'sanford': native({ type: 'openRef', url: SANFORD }); break;
+    case 'sanford':
+      if (sfReady()) { SF_TERMS = []; openSF(0, SF.name || 'Sanford Guide'); } else native({ type: 'openRef', url: SANFORD });
+      break;
+    case 'sanford-web': native({ type: 'openRef', url: SANFORD }); break;
+    case 'sf-import':
+      native({ type: 'refsImportSanford' }).then(async (res) => {
+        clearInterval(poll); poll = null;
+        ST = (await native({ type: 'refsStatus' })) || ST;
+        if (!res) { render(); return; }
+        if (res.error) { toast(res.error); render(); return; }
+        SF = null; await loadData(); render();
+        toast(`Sanford indexed: ${res.count} pages, ${res.tables} tables, ${res.drugs} drugs`);
+      });
+      clearInterval(poll);
+      poll = setInterval(async () => { ST = Object.assign({}, (await native({ type: 'refsStatus' })) || ST, { sfPages: ST.sfPages }); if (!R.open && document.body.classList.contains('refs') && ST.sfProgress >= 0) { const keep = $('#main').scrollTop; render(); $('#main').scrollTop = keep; } }, 800);
+      break;
     case 'sanford-q': {
       const ent = R.open && IDX.find((x) => x.k === R.open);
+      if (ent && sfReady()) {
+        const res = sfForDrug(SF, [ent.name, ...ent.al]);
+        if (res.groups.length) { SF_TERMS = res.terms; const g = res.groups[0]; openSF(g.best, (g.t ? 'Table ' + g.t + ' · ' : '') + sfLabel(SF, g.best)); break; }
+      }
       const q = ent ? ent.name : (R.q || '');
       if (q) native({ type: 'copy', text: q });
       native({ type: 'openRef', url: SANFORD });
@@ -305,6 +469,12 @@ function click(e) {
   }
 }
 
+function openSF(page, caption) {
+  native({ type: 'refsOpenSanford', page, find: SF_TERMS, caption }).then((ok) => {
+    if (!ok) { toast("Couldn't open your Sanford PDF. If it was moved, import it again."); loadData().then(render); }
+  });
+}
+
 function key2(e) {
   if (e.key === 'Escape') {
     e.preventDefault();
@@ -316,7 +486,7 @@ function key2(e) {
     q.focus(); // type anywhere to search
   }
   if (!R.open && e.key === 'Enter' && document.activeElement === q) {
-    const first = document.querySelector('#rx-list [data-open]');
+    const first = document.querySelector('#rx-list [data-open], #rx-list [data-sf]');
     if (first) { e.preventDefault(); first.click(); }
   }
 }

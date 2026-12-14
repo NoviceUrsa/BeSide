@@ -137,7 +137,7 @@ Your events and a to-do planner side by side.
 One search across three sources, with a CrCl box and an RRT switch (HD, PD, CRRT, HDF) that highlight the dose row that applies.
 - **Renal dosing** from your own copy of *The Renal Drug Handbook* (PDF): click **Import PDF…** and BeSide reads it on your Mac into a searchable index of its ~900 monographs (normal dose, GFR bands, RRT, pharmacokinetics, interactions, administration). The book isn't bundled with BeSide and isn't uploaded anywhere. Copy the applicable row for the chart.
 - **LiverTox** (NIDDK; copyright free): one download from NCBI (~200 MB, ~6 MB kept) gives likelihood scores (A–E), drug class, hepatotoxicity, mechanism and management for ~1,400 drugs and supplements, with a link to the full chapter.
-- **Sanford Guide:** a subscription product, so BeSide opens the official web edition inside the panel for you to sign in; it doesn't copy its content.
+- **Sanford Guide:** import your own PDF of the guide to search it offline. BeSide builds an index on your Mac (table numbers and names, the drugs on each page, and which page each word is on) and keeps no text from the guide. Results are grouped by table with page buttons; a page opens from your file inside the panel with the drug highlighted (Esc or ‹ BeSide to go back). Each drug's page also lists the Sanford tables that mention it. Without the PDF, the Sanford button opens the official web edition inside the panel for you to sign in.
 
 ### ⌘7 · Files (Kepter-style)
 Find files by what's inside them.
@@ -255,7 +255,7 @@ BeSide keeps its own data on your Mac:
 
 - **Calendar:** events are read from, and written to, macOS Calendar through Apple's EventKit. BeSide doesn't copy them anywhere; it only saves which calendars you hid and where new events go.
 - **Files:** reading, text recognition and transcription all run on your Mac. macOS asks once for access to Desktop, Documents and Downloads, and for speech recognition if you turn transcription on. After an update, macOS may ask once to let BeSide read its index key from the Keychain; choose Always Allow.
-- **Med References:** the Renal Drug Handbook index is made from your own PDF and stays on your Mac. LiverTox is downloaded from NCBI. MDCalc and Sanford pages load from their own sites.
+- **Med References:** the Renal Drug Handbook and Sanford Guide indexes are made from your own PDFs and stay on your Mac; Sanford pages are shown from your file. LiverTox is downloaded from NCBI. MDCalc and Sanford web-edition pages load from their own sites.
 
 The only network requests besides Telegram, and MDCalc or Sanford pages you open, are:
 - exchange rates from open.er-api.com;
