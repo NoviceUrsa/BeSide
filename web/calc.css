@@ -65,6 +65,15 @@ body.calc main { padding: 0; overflow-y: auto; }
 .kx-chips button:hover, .kx-recent button:hover { border-color: var(--blue); color: var(--blue); }
 .kx-chips button.on { background: var(--knob); border-color: var(--knob); color: #fff; }
 .kx-empty { font-size: 12px; color: var(--sub); padding: 8px 2px 16px; grid-column: 1 / -1; }
+.kx-h small { font-size: 11px; font-weight: 500; color: var(--sub); }
+.kx-md { display: flex; flex-direction: column; gap: 5px; margin-bottom: 18px; }
+.kx-md button { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 0 8px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px 8px 12px; }
+.kx-md button:hover { border-color: var(--blue); }
+.kx-md span { font-size: 12.5px; font-weight: 650; }
+.kx-md small { grid-column: 1; font-size: 10.5px; color: var(--sub); }
+.kx-md i { grid-row: 1 / 3; grid-column: 2; align-self: center; width: 24px; height: 24px; border-radius: 50%; background: #e8edfb; color: var(--blue); display: grid; place-items: center; }
+.kx-md i svg { width: 13px; height: 13px; }
+@media (prefers-color-scheme: dark) { .kx-md i { background: #24305a; color: #9db4ff; } }
 
 /* ── calculator sheet ── */
 .kx-stage { min-height: 100%; background: var(--teal); padding: 12px 12px 18px; box-sizing: border-box; }

@@ -1,0 +1,66 @@
+/* Files mode */
+.fx { --ink: #16181d; --sub: #6b7180; --line: #e4e6ec; --bg: #f4f5f7; --card: #fff; --acc: #3b6cf6;
+  min-height: 100%; background: var(--bg); padding: 12px 12px 30px; box-sizing: border-box; color: var(--ink); font: 13px/1.4 -apple-system, system-ui, sans-serif; }
+.fx svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.fx button { font: inherit; cursor: default; }
+.fx-top { display: flex; gap: 8px; align-items: center; margin-bottom: 9px; }
+.fx-search { flex: 1; display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; color: var(--sub); }
+.fx-search input { all: unset; flex: 1; min-width: 0; font-size: 14px; color: var(--ink); cursor: text; }
+.fx-icon { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.08); flex: none; color: var(--ink); }
+.fx-chips, .fx-stacks { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+.fx-chips button, .fx-stacks button { padding: 5px 10px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); font-size: 11.5px; font-weight: 600; color: var(--ink); }
+.fx-chips button.on, .fx-stacks button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.fx-stacks button { background: transparent; }
+.fx-stacks .add { color: var(--acc); border-style: dashed; }
+.fx-drop { color: var(--sub) !important; }
+.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 9px; }
+.fx-tile { background: var(--card); border-radius: 12px; padding: 6px; border: 1.5px solid transparent; box-shadow: 0 1px 2px rgba(0,0,0,.06); min-width: 0; -webkit-user-select: none; }
+.fx-tile:hover { border-color: #cdd3de; }
+.fx-tile.sel { border-color: var(--acc); background: #eef3ff; }
+.fx-tile .th { position: relative; aspect-ratio: 4 / 3; border-radius: 8px; background: #eceef2; overflow: hidden; display: grid; place-items: center; }
+.fx-tile .th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fx-tile .gl { font-weight: 800; font-size: 15px; color: #9aa1ad; letter-spacing: .03em; }
+.fx-tile .gl svg { width: 26px; height: 26px; }
+.fx-tile .th img + .gl { display: none; }
+.fx-tile .dup { position: absolute; right: 4px; bottom: 4px; font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 99px; background: rgba(0,0,0,.65); color: #fff; }
+.fx-tile .nm { font-size: 11.5px; font-weight: 600; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-tile .mt { font-size: 10.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-tile .sn { font-size: 10.5px; color: #3c4250; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.fx mark { background: #ffe58a; color: inherit; border-radius: 2px; }
+.fx-empty { grid-column: 1 / -1; color: var(--sub); padding: 20px 4px; text-align: center; }
+.fx-status { position: sticky; bottom: -30px; margin: 12px -12px -30px; padding: 6px 12px; font-size: 11px; color: var(--sub); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+.fx-on { display: grid; place-items: center; }
+.fx-hero { max-width: 340px; text-align: center; padding: 40px 10px; }
+.fx-big { width: 58px; height: 58px; border-radius: 18px; background: var(--acc); color: #fff; display: grid; place-items: center; margin: 0 auto 14px; }
+.fx-big svg { width: 28px; height: 28px; }
+.fx-hero h2 { font-size: 19px; margin: 0 0 8px; letter-spacing: -.01em; }
+.fx-hero p { color: var(--sub); margin: 0 0 14px; }
+.fx-hero small { display: block; color: #9aa1ad; margin-top: 12px; font-size: 11px; }
+.fx-quick { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.fx-quick button { padding: 8px 13px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); font-weight: 650; }
+.fx-quick button:last-child { background: var(--ink); color: #fff; border-color: var(--ink); }
+.fx-dt { flex: 1; min-width: 0; font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-prev { border-radius: 14px; overflow: hidden; background: #e7e9ee; margin-bottom: 10px; display: grid; place-items: center; max-height: 380px; }
+.fx-prev img { max-width: 100%; max-height: 380px; object-fit: contain; display: block; }
+.fx-acts { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 10px; }
+.fx-acts button { padding: 6px 11px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); font-size: 12px; font-weight: 600; }
+.fx-acts button:first-child { background: var(--acc); color: #fff; border-color: var(--acc); }
+.fx-acts .danger { color: #c62828; }
+.fx-meta { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--sub); margin-bottom: 6px; word-break: break-all; }
+.fx-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--sub); margin: 12px 0 5px; }
+.fx-dates { display: flex; gap: 5px; flex-wrap: wrap; }
+.fx-dates button, .fx-dates span { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); font-size: 11.5px; font-weight: 600; }
+.fx-dates svg { width: 13px; height: 13px; }
+.fx-paths { margin: 0; padding-left: 16px; font-size: 11.5px; color: #3c4250; word-break: break-all; }
+.fx-paths li[data-path] { cursor: default; text-decoration: underline; text-decoration-color: #c3c8d2; }
+.fx-rel { display: flex; gap: 6px; flex-wrap: wrap; }
+.fx-rel img { width: 72px; height: 54px; object-fit: cover; border-radius: 7px; }
+.fx-text { white-space: pre-wrap; font-size: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; max-height: 320px; overflow: auto; -webkit-user-select: text; }
+@media (prefers-color-scheme: dark) {
+  .fx { --ink: #eceef2; --sub: #9aa1ad; --line: #2c3039; --bg: #15171b; --card: #1e2127; }
+  .fx-tile .th, .fx-prev { background: #262a31; }
+  .fx-tile.sel { background: #1d2a4a; }
+  .fx-chips button.on, .fx-stacks button.on, .fx-quick button:last-child { background: #eceef2; color: #15171b; }
+  .fx-tile .sn, .fx-paths { color: #c5cad3; }
+  .fx mark { background: #7a6516; }
+}

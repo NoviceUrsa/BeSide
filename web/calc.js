@@ -12,7 +12,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const n = (id, label, u, extra = {}) => ({ t: 'num', id, label, u, ...extra });
 const chk = (id, label, pts) => ({ t: 'chk', id, label, pts });
 const sel = (id, label, opts) => ({ t: 'sel', id, label, opts });
-const seg = (id, label, opts, def) => ({ t: 'seg', id, label, opts, def });
+const seg = (id, label, opts, def, extra = {}) => ({ t: 'seg', id, label, opts, def, ...extra });
 const SEX = seg('sex', 'Sex', [['Male', 'm'], ['Female', 'f']], 'm');
 const TBW = seg('tbw', 'Total body water', [['Man', 0.6], ['Woman', 0.5], ['Older man', 0.5], ['Older woman', 0.45], ['Child', 0.6]], 0.6);
 
@@ -27,6 +27,8 @@ const UG = {
   hb: [['g/L', 1], ['g/dL', 10]],
   wt: [['kg', 1], ['lb', 0.45359237]],
   ht: [['cm', 1], ['in', 2.54]],
+  chol: [['mmol/L', 1], ['mg/dL', 0.02586]],
+  tg: [['mmol/L', 1], ['mg/dL', 0.01129]],
 };
 
 function points(d, v) {
@@ -693,6 +695,18 @@ const CALCS = [
   },
   ref: 'Common clinical conversion factors' },
 ];
+// More calculators (calc_more.js) and the MDCalc index (mdcalc.js): loaded first in the app, required in node.
+const MORE = globalThis.CALC_MORE || (typeof require !== 'undefined' ? require('./calc_more.js') : null);
+if (MORE) CALCS.push(...MORE.more({ n, chk, sel, seg, ok, f, fx, clamp, SEX, TBW, UG, points, unanswered, scoreResult }));
+const MDCALC = globalThis.MDCALC || (typeof require !== 'undefined' ? require('./mdcalc.js') : []);
+CALCS.forEach((c) => { if (!c.md && MORE && MORE.MD_IDS[c.id]) c.md = MORE.MD_IDS[c.id]; });
+const NATIVE_MD = new Set(CALCS.map((c) => c.md).filter(Boolean));
+const mdURL = (m) => `https://www.mdcalc.com/calc/${m.i}/${m.g}`;
+/** Everything searchable from Raycast: built-in calculators and the MDCalc pages without a built-in version. */
+function catalog() {
+  return [...CALCS.map((c) => ({ id: c.id, title: c.name, subtitle: c.desc, kind: 'beside', keywords: `${c.short} ${c.kw}` })),
+    ...MDCALC.filter((m) => !NATIVE_MD.has(m.i)).map((m) => ({ id: 'md' + m.i, title: m.t, subtitle: (m.sp || []).slice(0, 3).join(' · '), kind: 'mdcalc', url: mdURL(m), keywords: `${m.s} ${(m.k || []).join(' ')}` }))];
+}
 const byId = Object.fromEntries(CALCS.map((c) => [c.id, c]));
 
 // ── Notes `::` commands: run a calculator inline, e.g. "::cca 2.05 28" → "cCa 2.38 mmol/L …". SI units. ──
@@ -730,7 +744,7 @@ function quick(id, args) {
 }
 
 if (!HAS_DOM) {
-  module.exports = { CALCS, byId, points, UG, quickList, quick };
+  module.exports = { CALCS, byId, points, UG, quickList, quick, catalog, MDCALC, NATIVE_MD };
   return;
 }
 
@@ -740,7 +754,7 @@ if (!HAS_DOM) {
 // sentence with the value in teal, and a ruler gauge showing where the value sits against the reference range.
 const { $, esc, native, toast } = window.SPX;
 const CATS = [['home', 'Home'], ['pins', 'Pinned'], ['renal', 'Renal & Lytes'], ['acid', 'ABG & O₂'], ['cardio', 'Cardio & VTE'], ['icu', 'ICU & Sepsis'],
-  ['gi', 'GI & Liver'], ['heme', 'Heme'], ['endo', 'Endo & Rheum'], ['body', 'Body & Rx']];
+  ['gi', 'GI & Liver'], ['heme', 'Heme'], ['endo', 'Endo & Rheum'], ['id', 'Infection'], ['neuro', 'Neuro & Psych'], ['rx', 'Drugs & dosing'], ['body', 'Body & General'], ['mdcalc', 'All of MDCalc']];
 const SVG = {
   go: '<path d="M7 17 17 7M9 7h8v8"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
@@ -836,7 +850,13 @@ function bodyHtml() {
   if (q) {
     const words = q.split(/\s+/);
     const hits = CALCS.filter((c) => words.every((w) => `${c.name} ${c.short} ${c.kw} ${c.desc}`.toLowerCase().includes(w)));
-    return `<div class="kx-h">${hits.length} result${hits.length === 1 ? '' : 's'}</div>${cardsHtml(hits)}`;
+    const mdh = mdSearch(words);
+    if (!hits.length && !mdh.length) return `<div class="kx-empty">No calculator matches “${esc(KQ)}”.</div>`;
+    return `${hits.length ? `<div class="kx-h">Built in <small>${hits.length}</small></div>${cardsHtml(hits)}` : ''}${mdh.length ? `<div class="kx-h">On MDCalc <small>opens in the panel</small></div>${mdListHtml(mdh.slice(0, 60))}` : ''}`;
+  }
+  if (K.cat === 'mdcalc') {
+    const all = MDCALC.filter((m) => !NATIVE_MD.has(m.i));
+    return `<div class="kx-h"><button class="kx-crumb" data-kcat="home">${svg('back')}Home</button>All of MDCalc <small>${all.length}</small></div>${chipsHtml()}${mdListHtml(all)}`;
   }
   if (K.cat !== 'home') {
     const list = K.cat === 'pins' ? K.pins.map((id) => byId[id]).filter(Boolean) : CALCS.filter((c) => c.cat === K.cat);
@@ -858,6 +878,23 @@ function bodyHtml() {
     <div class="kx-h">I'm looking for…</div>${chipsHtml()}`;
 }
 
+function mdSearch(words) {
+  const out = [];
+  for (const m of MDCALC) {
+    if (NATIVE_MD.has(m.i)) continue;
+    const hay = `${m.t} ${m.s} ${(m.k || []).join(' ')} ${(m.sp || []).join(' ')}`.toLowerCase();
+    if (words.every((w) => hay.includes(w))) out.push([m.t.toLowerCase().startsWith(words[0]) ? 0 : m.t.toLowerCase().includes(words[0]) ? 1 : 2, m]);
+  }
+  return out.sort((a, b) => a[0] - b[0] || a[1].t.localeCompare(b[1].t)).map((x) => x[1]);
+}
+function mdListHtml(list) {
+  return `<div class="kx-md">${list.map((m) => `<button data-md="${m.i}"><span>${esc(m.t)}</span><small>${esc((m.sp || []).slice(0, 2).join(' · '))}</small><i>${svg('go')}</i></button>`).join('')}</div>`;
+}
+function openMDCalc(id) {
+  const m = MDCALC.find((x) => String(x.i) === String(id).replace(/^md/, ''));
+  if (m) native({ type: 'openRef', url: mdURL(m) });
+}
+
 function stepFor(x) {
   const a = Math.abs(x);
   return !isFinite(a) || a === 0 ? 1 : a >= 20 ? 1 : a >= 2 ? 0.1 : a >= 0.2 ? 0.01 : 0.001;
@@ -870,7 +907,7 @@ function inputHtml(d, i) {
       : i.u && !/^(fraction)$/.test(i.u) ? `<span class="kx-unit fixed">${esc(i.u)}</span>` : '';
     return `<div class="kx-q"><label for="in-${i.id}">${esc(i.label)}</label><div class="kx-num">
       <span class="kx-knob"><button data-step="-1" data-sid="${i.id}" aria-label="Decrease">‹</button><button data-step="1" data-sid="${i.id}" aria-label="Increase">›</button></span>
-      <input id="in-${i.id}" data-in="${i.id}" inputmode="decimal" autocomplete="off" placeholder="—" value="${esc(raw ?? '')}">${unit}</div></div>`;
+      <input id="in-${i.id}${i.dup ? '-2' : ''}" data-in="${i.id}" inputmode="decimal" autocomplete="off" placeholder="${esc(i.ph || '—')}" value="${esc(raw ?? '')}">${unit}</div></div>`;
   }
   if (i.t === 'chk') return `<button class="kx-tog ${raw ? 'on' : ''}" data-chk="${i.id}"><span class="kx-box">${svg('tick')}</span><span class="l">${esc(i.label)}</span><b>${i.pts ? (i.pts > 0 ? '+' : '') + i.pts : ''}</b></button>`;
   if (i.t === 'sel') return `<div class="kx-q"><label>${esc(i.label)}</label><div class="kx-seg">${i.opts.map((o, k) => `<button class="${raw === k ? 'on' : ''}" data-sel="${i.id}" data-i="${k}">${esc(o[0])}<b>${o[1] > 0 ? '+' : ''}${o[1]}</b></button>`).join('')}</div></div>`;
@@ -879,8 +916,10 @@ function inputHtml(d, i) {
 }
 
 function detailHtml(d) {
-  const firstChk = d.inputs.findIndex((i) => i.t === 'chk');
-  const form = d.inputs.map((i, k) => (k === firstChk ? '<div class="kx-q"><label>Tick what applies</label></div>' : '') + inputHtml(d, i)).join('');
+  const vals = values(d);
+  const shown = d.inputs.filter((i) => !i.show || i.show(vals));
+  const firstChk = shown.findIndex((i) => i.t === 'chk');
+  const form = shown.map((i, k) => (k === firstChk ? '<div class="kx-q"><label>Tick what applies</label></div>' : '') + inputHtml(d, i)).join('');
   return `<div class="kx-stage"><div class="kx-sheet">
     <div class="kx-shead"><button class="kx-icon" data-k="back" title="Back  Esc">${svg('back')}</button>
       <span class="kx-logo"><i></i>BeSide <span>Calculators</span></span>
@@ -898,9 +937,9 @@ function detailHtml(d) {
 
 /** Ruler with ticks, coloured reference bands, and the value highlighted (as on a syringe). */
 function gaugeHtml(d, r) {
-  const val = parseFloat(String(r.big).replace(/,/g, ''));
+  const val = r.gauge ? r.gauge.v : parseFloat(String(r.big).replace(/,/g, ''));
   if (!isFinite(val)) return '';
-  let g = GAUGES[d.id];
+  let g = r.gauge || GAUGES[d.id];
   if (!g && r.unit === 'points') {
     const mx = maxPoints(d);
     if (mx > 0 && mx <= 60) g = { min: 0, max: mx, bands: (r.tiers || []).map(([to, , tone], k, all) => [Math.min(to, mx), tone || (k === 0 ? 'ok' : k === all.length - 1 ? 'bad' : 'warn')]), points: true };
@@ -951,7 +990,7 @@ function updateResult(d) {
 function components(d) {
   const raw = K.vals[d.id] || {}, v = values(d), parts = [];
   const pts = (p) => ` (${p > 0 ? '+' : ''}${p})`;
-  for (const i of d.inputs) {
+  for (const i of d.inputs.filter((x) => !x.show || x.show(v))) {
     if (i.t === 'chk' && v[i.id]) parts.push(i.label + (i.pts ? pts(i.pts) : ''));
     else if (i.t === 'sel' && v[i.id] >= 0) { const o = i.opts[v[i.id]]; parts.push(`${i.label}: ${o[0]}${pts(o[1])}`); }
     else if (i.t === 'num' && raw[i.id] !== undefined && raw[i.id] !== '') {
@@ -1009,6 +1048,8 @@ function click(e) {
   if (cat) { K.cat = cat.dataset.kcat; KQ = ''; save(); render(); return; }
   const op = t.closest('[data-kopen]');
   if (op) { openCalc(op.dataset.kopen); return; }
+  const mdb = t.closest('[data-md]');
+  if (mdb) { openMDCalc(mdb.dataset.md); return; }
   const d = K.open && byId[K.open];
   const u = t.closest('[data-unit]');
   if (u) { e.preventDefault(); cycleUnit(u.dataset.unit); return; }
@@ -1035,7 +1076,9 @@ function click(e) {
   if (g && d) {
     const k = +g.dataset.i, inp = d.inputs.find((i) => i.id === g.dataset.seg);
     g.parentElement.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === k));
-    setRaw(d, g.dataset.seg, inp.opts[k][1]); return;
+    setRaw(d, g.dataset.seg, inp.opts[k][1]);
+    if (d.inputs.some((i) => i.show)) { const m = $('#main'), keep = m.scrollTop; render(); m.scrollTop = keep; } // some questions depend on this answer
+    return;
   }
   const a = t.closest('[data-k]');
   if (!a) return;
@@ -1104,10 +1147,12 @@ async function load() {
   try { K = raw ? JSON.parse(raw) : null; } catch (e) { K = null; }
   K = Object.assign({ cat: 'home', open: null, pins: ['cca', 'ivc', 'wellspe', 'egfr', 'ag', 'plasmic'], recent: [], uses: {}, units: {}, vals: {}, last: null }, K || {});
   document.addEventListener('input', onInput);
+  native({ type: 'save', name: 'calculators', data: JSON.stringify({ version: 1, items: catalog() }) }); // for the Raycast command
 }
 
 window.CALC = {
-  load, render, click, key, copyResult, quickList, quick,
+  load, render, click, key, copyResult, quickList, quick, openMDCalc,
+  openById(id) { if (byId[id]) { K.cat = 'home'; KQ = ''; openCalc(id); } else openMDCalc(id); },
   flush() { clearTimeout(saveT); if (K) native({ type: 'save', name: 'calc', data: JSON.stringify(K) }); },
   onShow() {
     if (!K) return;

@@ -1,7 +1,7 @@
 // node test_todo.js — Things-style to-do parsing and list placement (web/cal.js), plus inline calculator commands (web/calc.js)
 'use strict';
 const assert = require('assert');
-const { parseTodo, listOf } = require('./web/cal.js');
+const { parseTodo, listOf, nextRepeat } = require('./web/cal.js');
 const { quick, quickList } = require('./web/calc.js');
 
 const now = new Date(2026, 11, 14, 9, 0); // Mon 14 Dec 2026, 09:00 local
@@ -36,5 +36,18 @@ assert.ok(quick('cca', 'abc').error.startsWith('Usage: ::cca')); n++;
 assert.ok(quick('nope', '').error); n++;
 eq(quick('fwd', '160 60 older-w').result.big, '3.9');
 assert.ok(quickList().every((c) => c.id && c.name && c.usage)); n++;
+
+// repeating to-dos (Things-style)
+t = parseTodo('Take vitamins every day', now);
+eq(t.title, 'Take vitamins'); eq(t.repeat, { n: 1, unit: 'day', after: false }); eq(t.when, '2026-12-14');
+eq(parseTodo('Rounds every weekday 7am', now).repeat.unit, 'weekday');
+eq(parseTodo('Pay rent monthly', now).repeat.unit, 'month');
+eq(parseTodo('Water plants every 3 days after completion', now).repeat, { n: 3, unit: 'day', after: true });
+eq(parseTodo('Call clinic every friday', now).when, '2026-12-18');
+eq(parseTodo('Review labs in four days', now).when, '2026-12-18');
+eq(nextRepeat({ n: 1, unit: 'month' }, '2026-01-31'), '2026-02-28');
+eq(nextRepeat({ n: 1, unit: 'weekday' }, '2026-12-18'), '2026-12-21');
+eq(nextRepeat({ n: 2, unit: 'week' }, '2026-12-14'), '2026-12-28');
+eq(nextRepeat({ n: 1, unit: 'year' }, '2028-02-29'), '2029-02-28');
 
 console.log(`${n} checks; all passed`);

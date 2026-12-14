@@ -1,6 +1,7 @@
-// BeSide — a slide-over panel for macOS with six modes, each of which can be switched off in Settings:
+// BeSide — a slide-over panel for macOS with seven modes, each of which can be switched off in Settings:
 //   Telegram (Telegram Web), Notes (Sidenotes/Antinote-style scratchpad), Clipboard (Paste-style history),
-//   Calculators (clinical formulas), Calendar (macOS calendars via EventKit) and AI chat (Claude, ChatGPT, Gemini or Perplexity on the web).
+//   Calculators (clinical formulas + the MDCalc index), Calendar (events and Things-style to-dos),
+//   Med References (renal dosing, LiverTox, Sanford) and Files (find files by what's inside them; see files.swift).
 // Hover the chosen screen edge or press a hotkey and the panel slides over your work.
 // Build: ./build.sh   Install + launch: ./install.sh
 
@@ -14,6 +15,7 @@ import Vision
 import QuickLookThumbnailing
 import EventKit
 import LocalAuthentication
+import Speech
 
 // MARK: - Config
 
@@ -24,9 +26,9 @@ let outerRadius: CGFloat = 14
 let innerRadius: CGFloat = 10
 
 enum PanelMode: String, CaseIterable {
-    case telegram, notes, clips, calc, calendar, ai
-    /// Modes drawn by the local web app (the rest are full web pages).
-    var isLocal: Bool { self != .telegram && self != .ai }
+    case telegram, notes, clips, calc, calendar, refs, files
+    /// Modes drawn by the local web app (Telegram is a full web page).
+    var isLocal: Bool { self != .telegram }
 }
 enum Edge: String { case left, right }
 enum ShowMode { case hover, sticky }
@@ -44,28 +46,22 @@ let hotkeyPresets: [PanelMode: [HotkeyPreset]] = [
                 hk("⌃⌘C", kVK_ANSI_C, controlKey | cmdKey), hk("Off", 0, 0)],
     .calendar: [hk("⌃⌥K", kVK_ANSI_K, controlKey | optionKey), hk("⌥⇧K", kVK_ANSI_K, optionKey | shiftKey),
                 hk("⌃⌘K", kVK_ANSI_K, controlKey | cmdKey), hk("Off", 0, 0)],
-    .ai:       [hk("⌃⌥A", kVK_ANSI_A, controlKey | optionKey), hk("⌥⇧A", kVK_ANSI_A, optionKey | shiftKey),
-                hk("⌃⌘A", kVK_ANSI_A, controlKey | cmdKey), hk("Off", 0, 0)],
+    .refs:     [hk("⌃⌥R", kVK_ANSI_R, controlKey | optionKey), hk("⌥⇧R", kVK_ANSI_R, optionKey | shiftKey),
+                hk("⌃⌘R", kVK_ANSI_R, controlKey | cmdKey), hk("Off", 0, 0)],
+    .files:    [hk("⌃⌥F", kVK_ANSI_F, controlKey | optionKey), hk("⌥⇧F", kVK_ANSI_F, optionKey | shiftKey),
+                hk("⌃⌘F", kVK_ANSI_F, controlKey | cmdKey), hk("Off", 0, 0)],
 ]
-let hotkeyIDs: [PanelMode: UInt32] = [.telegram: 1, .notes: 2, .clips: 3, .calc: 4, .calendar: 5, .ai: 6]
+let hotkeyIDs: [PanelMode: UInt32] = [.telegram: 1, .notes: 2, .clips: 3, .calc: 4, .calendar: 5, .refs: 6, .files: 7]
 let modeTitles: [PanelMode: String] = [.telegram: "Telegram", .notes: "Notes", .clips: "Clipboard", .calc: "Calculators",
-                                       .calendar: "Calendar", .ai: "AI"]
+                                       .calendar: "Calendar", .refs: "Refs", .files: "Files"]
 let modeLongTitles: [PanelMode: String] = [.telegram: "Telegram", .notes: "Notes", .clips: "Clipboard", .calc: "Calculators",
-                                           .calendar: "Calendar", .ai: "AI chat"]
+                                           .calendar: "Calendar", .refs: "Med References", .files: "Files"]
 let modeIcons: [PanelMode: String] = [.telegram: "paperplane.fill", .notes: "note.text", .clips: "doc.on.clipboard",
-                                      .calc: "stethoscope", .calendar: "calendar", .ai: "sparkles"]
-func dataFile(_ name: String) -> String { ["clips", "calc", "cal"].contains(name) ? "\(name).json" : "notes.json" }
+                                      .calc: "stethoscope", .calendar: "calendar", .refs: "cross.case", .files: "doc.text.magnifyingglass"]
+func dataFile(_ name: String) -> String { ["clips", "calc", "cal", "files", "refs", "calculators"].contains(name) ? "\(name).json" : "notes.json" }
 
-struct AIProvider { let id: String; let name: String; let url: URL; let hosts: [String] }
-let aiProviders: [AIProvider] = [
-    AIProvider(id: "claude", name: "Claude", url: URL(string: "https://claude.ai/new")!, hosts: ["claude.ai", "anthropic.com", "claudeusercontent.com"]),
-    AIProvider(id: "chatgpt", name: "ChatGPT", url: URL(string: "https://chatgpt.com/")!, hosts: ["chatgpt.com", "openai.com", "oaiusercontent.com"]),
-    AIProvider(id: "gemini", name: "Gemini", url: URL(string: "https://gemini.google.com/app")!, hosts: ["gemini.google.com"]),
-    AIProvider(id: "perplexity", name: "Perplexity", url: URL(string: "https://www.perplexity.ai/")!, hosts: ["perplexity.ai"]),
-]
-/// Sign-in pages that must stay inside the AI panel (instead of opening in the browser).
-let authHosts = ["accounts.google.com", "google.com", "gstatic.com", "appleid.apple.com", "apple.com", "login.live.com",
-                 "microsoftonline.com", "auth0.com", "auth.openai.com", "challenges.cloudflare.com", "cloudflare.com", "stripe.com"]
+/// Sites that open inside the panel's reference viewer (MDCalc pages, LiverTox, Sanford Guide); other links go to the browser.
+let refHosts = ["mdcalc.com", "ncbi.nlm.nih.gov", "nih.gov", "sanfordguide.com", "webedition.sanfordguide.com"]
 func hostMatches(_ host: String, _ list: [String]) -> Bool { list.contains { host == $0 || host.hasSuffix("." + $0) } }
 
 /// Which modifier, held with 1–9, switches modes.
@@ -131,16 +127,12 @@ enum Prefs {
         get { modeKeys.first { $0.id == d.string(forKey: "modeKey") } ?? modeKeys[0] }
         set { d.set(newValue.id, forKey: "modeKey") }
     }
-    static var aiProvider: AIProvider {
-        get { aiProviders.first { $0.id == d.string(forKey: "ai.provider") } ?? aiProviders[0] }
-        set { d.set(newValue.id, forKey: "ai.provider") }
-    }
     static func hotkeyIndex(_ m: PanelMode) -> Int {
         let key = m == .telegram ? "hotkey" : "hotkey.\(m.rawValue)"
         return min(max(Int(num(key, 0)), 0), hotkeyPresets[m]!.count - 1)
     }
     static func setHotkeyIndex(_ m: PanelMode, _ i: Int) { d.set(i, forKey: m == .telegram ? "hotkey" : "hotkey.\(m.rawValue)") }
-    private static func zoomKey(_ m: PanelMode) -> String { m == .telegram ? "zoom" : m == .ai ? "zoom.ai" : "zoom.local" }
+    private static func zoomKey(_ m: PanelMode) -> String { m == .telegram ? "zoom" : "zoom.local" }
     static func zoom(_ m: PanelMode) -> CGFloat {
         let z = num(zoomKey(m), 1); return z > 0 ? CGFloat(z) : 1
     }
@@ -707,6 +699,104 @@ final class LocalBridge: NSObject, WKScriptMessageHandlerWithReply {
             if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { NSWorkspace.shared.open(u) }
             replyHandler(true, nil)
         case "hide": app.hide(); replyHandler(true, nil)
+        case "openRef":
+            if let u = URL(string: str("url")), ["http", "https"].contains(u.scheme ?? "") { app.openRef(u) }
+            replyHandler(true, nil)
+        // Files mode
+        case "filesStatus":
+            let fi = FilesIndex.shared
+            var st = fi.status
+            st["folders"] = fi.folders
+            st["transcribe"] = fi.transcribe
+            st["speech"] = ["authorized", "denied", "restricted", "notDetermined"][[SFSpeechRecognizerAuthorizationStatus.authorized, .denied, .restricted, .notDetermined].firstIndex(of: SFSpeechRecognizer.authorizationStatus()) ?? 3]
+            replyHandler(st, nil)
+        case "filesSearch": FilesIndex.shared.q.async { let r = FilesIndex.shared.search(d); DispatchQueue.main.async { replyHandler(r, nil) } }
+        case "filesItem": FilesIndex.shared.q.async { let r = FilesIndex.shared.item(str("id")); DispatchQueue.main.async { replyHandler(r, nil) } }
+        case "filesAddFolder":
+            app.modalActive = true
+            let op = NSOpenPanel()
+            op.canChooseDirectories = true; op.canChooseFiles = false; op.allowsMultipleSelection = true
+            op.prompt = "Watch"
+            op.message = "Choose folders for BeSide to read. Files stay where they are."
+            if let p = d["path"] as? String, !p.isEmpty { op.directoryURL = URL(fileURLWithPath: (p as NSString).expandingTildeInPath) }
+            NSApp.activate(ignoringOtherApps: true)
+            let ok = op.runModal() == .OK
+            app.modalActive = false
+            app.panel.makeKeyAndOrderFront(nil)
+            if ok {
+                var f = FilesIndex.shared.folders
+                for u in op.urls where !f.contains(u.path) { f.append(u.path) }
+                FilesIndex.shared.setFolders(f)
+                FilesIndex.shared.start()
+            }
+            replyHandler(FilesIndex.shared.folders, nil)
+        case "filesRemoveFolder":
+            FilesIndex.shared.setFolders(FilesIndex.shared.folders.filter { $0 != str("path") }); replyHandler(true, nil)
+        case "filesRebuild": FilesIndex.shared.rebuild(); replyHandler(true, nil)
+        case "filesTranscribe":
+            let on = d["on"] as? Bool ?? false
+            if on {
+                SFSpeechRecognizer.requestAuthorization { st in
+                    DispatchQueue.main.async {
+                        FilesIndex.shared.transcribe = st == .authorized
+                        if st == .authorized { FilesIndex.shared.rebuild() }
+                        replyHandler(st == .authorized, nil)
+                    }
+                }
+            } else { FilesIndex.shared.transcribe = false; replyHandler(false, nil) }
+        case "filesAction":
+            let id = str("id")
+            guard let path = FilesIndex.shared.path(id) else { replyHandler(nil, "missing"); return }
+            let url = URL(fileURLWithPath: path)
+            switch str("action") {
+            case "open": NSWorkspace.shared.open(url); replyHandler(true, nil)
+            case "reveal": NSWorkspace.shared.activateFileViewerSelecting([url]); replyHandler(true, nil)
+            case "share": app.shareFile(path); replyHandler(true, nil)
+            case "trash":
+                do { try FileManager.default.trashItem(at: url, resultingItemURL: nil); FilesIndex.shared.forget(id); replyHandler(true, nil) }
+                catch { replyHandler(false, nil) }
+            case "rename":
+                let name = str("name").replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
+                let dest = url.deletingLastPathComponent().appendingPathComponent(name)
+                guard !name.isEmpty, !FileManager.default.fileExists(atPath: dest.path) else { replyHandler(false, nil); return }
+                do { try FileManager.default.moveItem(at: url, to: dest); FilesIndex.shared.forget(id); FilesIndex.shared.reread(dest.path); replyHandler(true, nil) }
+                catch { replyHandler(false, nil) }
+            case "unzip":
+                var dest = url.deletingPathExtension()
+                var i = 2
+                while FileManager.default.fileExists(atPath: dest.path) { dest = url.deletingPathExtension().appendingPathExtension("\(i)"); i += 1 }
+                DispatchQueue.global().async {
+                    _ = FilesIndex.run("/usr/bin/ditto", ["-x", "-k", path, dest.path], timeout: 300)
+                    DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting([dest]); replyHandler(dest.path, nil) }
+                }
+            case "remind":
+                app.scheduleFileReminder(id: id, at: d["at"] as? Double ?? 0, title: str("title"), body: url.lastPathComponent); replyHandler(true, nil)
+            default: replyHandler(nil, "unknown action")
+            }
+        case "filesDrag":
+            let ids = d["ids"] as? [String] ?? []
+            app.dragFiles(ids.compactMap { FilesIndex.shared.path($0) }); replyHandler(true, nil)
+        case "filesOpenPath": // related / duplicate entries shown by path
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: str("path"))]); replyHandler(true, nil)
+        // Med References
+        case "refsStatus": replyHandler(Refs.status(), nil)
+        case "refsImportRenal":
+            app.modalActive = true
+            let op = NSOpenPanel()
+            op.allowedContentTypes = [.pdf]
+            op.message = "Choose your copy of The Renal Drug Handbook (PDF). It is read on this Mac only."
+            NSApp.activate(ignoringOtherApps: true)
+            let ok = op.runModal() == .OK
+            app.modalActive = false
+            app.panel.makeKeyAndOrderFront(nil)
+            guard ok, let u = op.url else { replyHandler(nil, nil); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let r = Refs.importRenal(u)
+                DispatchQueue.main.async { replyHandler(r, nil) }
+            }
+        case "refsDownloadLiverTox":
+            Refs.downloadLiverTox { r in replyHandler(r, nil) }
+        case "refsLoad": replyHandler(Refs.load(str("name")), nil)
         default: replyHandler(nil, "unknown \(type)")
         }
     }
@@ -1012,17 +1102,10 @@ final class SettingsVC: NSViewController {
         mk.action = #selector(modeKey(_:))
         mk.controlSize = .small
         mk.toolTip = "Hold this with a number key to switch modes. Clipboard quick paste and Notes slots use ⌥ 1–9, or ⌘ 1–9 when modes use ⌥."
-        let ai = NSPopUpButton(frame: .zero, pullsDown: false)
-        ai.addItems(withTitles: aiProviders.map(\.name))
-        ai.selectItem(at: aiProviders.firstIndex { $0.id == Prefs.aiProvider.id } ?? 0)
-        ai.target = self
-        ai.action = #selector(aiProvider(_:))
-        ai.controlSize = .small
 
         let grid = NSGridView(views: [
             [label("Modes"), modes],
             [label("Switch with"), mk],
-            [label("AI chat"), ai],
             [label("Side"), side],
             [label("Width"), NSStackView(views: [w, widthValue])],
             [label("Height"), NSStackView(views: [h, heightValue])],
@@ -1086,10 +1169,6 @@ final class SettingsVC: NSViewController {
         let i = p.indexOfSelectedItem
         if modeKeys.indices.contains(i) { app?.setModeKey(modeKeys[i]) }
     }
-    @objc func aiProvider(_ p: NSPopUpButton) {
-        let i = p.indexOfSelectedItem
-        if aiProviders.indices.contains(i) { app?.setAIProvider(aiProviders[i]) }
-    }
 }
 
 // MARK: - App
@@ -1111,7 +1190,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var handle: ResizeHandle!
     var webView: WKWebView!      // Telegram
     var localView: WKWebView!    // Notes, Clipboard, Calculators, Calendar
-    var aiView: WKWebView?       // AI chat (created when first needed)
+    var refView: WKWebView?      // in-panel viewer for MDCalc / LiverTox / Sanford pages (created when first needed)
+    var refOwner: PanelMode?     // the mode whose screen the viewer is covering
     let bridge = LocalBridge()
     var statusItem: NSStatusItem!
     let hotKeys = HotKeys()
@@ -1140,8 +1220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var activeWebView: WKWebView {
         switch Prefs.mode {
         case .telegram: return webView
-        case .ai: return ensureAIView()
-        default: return localView
+        default: return refOwner == Prefs.mode && refView != nil ? refView! : localView
         }
     }
 
@@ -1155,12 +1234,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             self?.hotkeyPressed(m)
         }
         registerHotkeys()
-        if Prefs.enabledModes.contains(.ai) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-                guard let self = self, Prefs.enabledModes.contains(.ai) else { return }
-                self.ensureAIView()
-            }
-        }
+        FilesIndex.shared.onChange = { [weak self] in self?.callLocal("SP.filesChanged", "") }
+        if !FilesIndex.shared.folders.isEmpty && Prefs.enabledModes.contains(.files) { FilesIndex.shared.start() }
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
+                                                     forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
 
         let t = Timer(timeInterval: 1.0 / 40.0, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
@@ -1183,6 +1260,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         // Developer aid: BESIDE_SNAPSHOT_DIR=/some/dir renders the settings popover and the tab bar to PNGs there, then exits
         // (without saving anything), so the native UI can be checked without screenshotting the screen.
+        // Developer aid: BESIDE_IMPORT_RENAL=/path/to/book.pdf runs the Renal Drug Handbook import headless, prints the result, exits.
+        if let pdf = ProcessInfo.processInfo.environment["BESIDE_IMPORT_RENAL"] {
+            DispatchQueue.global().async { print(Refs.importRenal(URL(fileURLWithPath: pdf))); exit(0) }
+            return
+        }
+        // Developer aid: BESIDE_INDEX_LIVERTOX=/folder/with/nxml indexes an already-extracted LiverTox archive, prints the result, exits.
+        if let dir = ProcessInfo.processInfo.environment["BESIDE_INDEX_LIVERTOX"] {
+            DispatchQueue.global().async { print(Refs.indexLiverTox(URL(fileURLWithPath: dir))); exit(0) }
+            return
+        }
         if let dir = ProcessInfo.processInfo.environment["BESIDE_SNAPSHOT_DIR"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self.snapshotUI(to: dir) }
             return
@@ -1347,27 +1434,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         layoutContents()
     }
 
-    /// Creates the AI chat web view the first time it's needed (keeps memory down when the mode is unused).
+    /// The reference viewer: real web pages (MDCalc, LiverTox, Sanford Guide) shown over a local mode, with a bar to go back.
     @discardableResult
-    func ensureAIView() -> WKWebView {
-        if let v = aiView { return v }
+    func ensureRefView() -> WKWebView {
+        if let v = refView { return v }
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
         cfg.preferences.javaScriptCanOpenWindowsAutomatically = true
-        cfg.mediaTypesRequiringUserActionForPlayback = []
-        if #available(macOS 14.0, *) { cfg.preferences.inactiveSchedulingPolicy = .none } // keep answers streaming while hidden
+        let ucc = WKUserContentController()
+        ucc.add(self, name: "ref")
+        let bar = """
+        (function(){if(window.top!==window||document.getElementById('__bsbar'))return;
+        var b=document.createElement('div');b.id='__bsbar';
+        b.style.cssText='position:fixed;left:8px;bottom:10px;z-index:2147483647;display:flex;gap:6px;font:600 12px -apple-system,system-ui;';
+        function mk(t,a){var x=document.createElement('button');x.textContent=t;x.style.cssText='border:0;border-radius:99px;padding:7px 12px;background:rgba(20,24,34,.88);color:#fff;font:inherit;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:default';x.onclick=function(e){e.preventDefault();window.webkit.messageHandlers.ref.postMessage(a)};return x}
+        b.appendChild(mk('‹ BeSide','back'));b.appendChild(mk('Open in browser','browser'));
+        (document.body||document.documentElement).appendChild(b);})();
+        """
+        ucc.addUserScript(WKUserScript(source: bar, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        cfg.userContentController = ucc
         let v = WKWebView(frame: content.bounds, configuration: cfg)
         v.autoresizingMask = [.width, .height]
         v.customUserAgent = safariUA
         v.navigationDelegate = self
         v.uiDelegate = self
-        v.pageZoom = Prefs.zoom(.ai)
-        v.isHidden = Prefs.mode != .ai
+        v.isHidden = true
         if #available(macOS 13.3, *) { v.isInspectable = true }
         content.addSubview(v, positioned: .below, relativeTo: innerBorder)
-        v.load(URLRequest(url: Prefs.aiProvider.url))
-        aiView = v
+        refView = v
         return v
+    }
+
+    func openRef(_ u: URL) {
+        let v = ensureRefView()
+        v.frame = localView.frame
+        if v.url != u { v.load(URLRequest(url: u)) }
+        refOwner = Prefs.mode.isLocal ? Prefs.mode : .calc
+        if Prefs.mode != refOwner { Prefs.mode = refOwner! }
+        applyMode()
+    }
+
+    func closeRef() {
+        refOwner = nil
+        applyMode()
+    }
+
+    // beside://calc/<id> · beside://mdcalc/<id> · beside://refs?q=… · beside://files?q=… · beside://todo/add?title=… · beside://mode/<name>
+    @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, let u = URL(string: s), u.scheme == "beside" else { return }
+        let host = u.host ?? "", arg = u.pathComponents.dropFirst().first ?? ""
+        let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
+        var target: PanelMode? = nil, js: (String, String)? = nil
+        switch host {
+        case "calc": target = .calc; js = ("SP.openCalc", jsonString(arg))
+        case "mdcalc": target = .calc; js = ("SP.openMDCalc", jsonString(arg))
+        case "refs": target = .refs; js = ("SP.refsSearch", jsonString(q.isEmpty ? arg : q))
+        case "files": target = .files; js = ("SP.filesSearch", jsonString(q))
+        case "todo": target = .calendar; js = ("SP.calAdd", jsonString(u.query ?? "")) // beside://todo/add?title=…&when=…
+        case "mode": target = PanelMode(rawValue: arg)
+        default: return
+        }
+        guard let m = target else { return }
+        if !Prefs.enabledModes.contains(m) { setMode(m, enabled: true) }
+        refOwner = nil
+        setPanelMode(m)
+        show(mode: .sticky)
+        if let (fn, a) = js {
+            // the web app may still be loading after launch
+            func go(_ tries: Int) {
+                if localIsReady { callLocal(fn, a) } else if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { go(tries - 1) } }
+            }
+            go(30)
+        }
+    }
+
+    // Files mode: drag tiles out as the real files.
+    func dragFiles(_ paths: [String]) {
+        guard let ev = NSApp.currentEvent, [.leftMouseDragged, .leftMouseDown].contains(ev.type) else { return }
+        let p = localView.convert(ev.locationInWindow, from: nil)
+        let items: [NSDraggingItem] = paths.prefix(50).enumerated().map { i, path in
+            let it = NSDraggingItem(pasteboardWriter: URL(fileURLWithPath: path) as NSURL)
+            let icon = NSWorkspace.shared.icon(forFile: path)
+            icon.size = NSSize(width: 48, height: 48)
+            it.setDraggingFrame(NSRect(x: p.x - 24 + CGFloat(i * 4), y: p.y - 24 - CGFloat(i * 4), width: 48, height: 48), contents: icon)
+            return it
+        }
+        guard !items.isEmpty else { return }
+        modalActive = true
+        localView.beginDraggingSession(with: items, event: ev, source: self)
+    }
+
+    func shareFile(_ path: String) {
+        let picker = NSSharingServicePicker(items: [URL(fileURLWithPath: path)])
+        let p = localView.convert(panel.mouseLocationOutsideOfEventStream, from: nil)
+        picker.show(relativeTo: NSRect(x: p.x, y: p.y, width: 1, height: 1), of: localView, preferredEdge: .minY)
     }
 
     func registerHotkeys() {
@@ -1389,7 +1549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
         Prefs.enabledModes = PanelMode.allCases.filter { on.contains($0) }
         Prefs.mode = Prefs.mode // store the fallback if the current mode was just turned off
-        if m == .ai && !enabled { aiView?.removeFromSuperview(); aiView = nil }
+        if m == .files { if enabled && !FilesIndex.shared.folders.isEmpty { FilesIndex.shared.start() } }
         registerHotkeys()
         rebuildTabs()
         rebuildMenu()
@@ -1412,12 +1572,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         callLocal("SP.setKeys", jsonString(k.id))
     }
 
-    func setAIProvider(_ p: AIProvider) {
-        guard p.id != Prefs.aiProvider.id else { return }
-        Prefs.aiProvider = p
-        aiView?.load(URLRequest(url: p.url))
-        rebuildMenu()
-    }
 
     func iconButton(_ name: String, _ action: Selector, tip: String) -> NSButton {
         let b = FirstMouseButton(image: symbol(name), target: self, action: action)
@@ -1513,16 +1667,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             modesMenu.addItem(i)
         }
         let modesItem = item("Modes", nil); modesItem.submenu = modesMenu; m.addItem(modesItem)
-        if on.contains(.ai) {
-            let aiMenu = NSMenu()
-            for (idx, p) in aiProviders.enumerated() {
-                let i = item(p.name, #selector(setAIProviderMenu(_:)))
-                i.tag = idx
-                i.state = p.id == Prefs.aiProvider.id ? .on : .off
-                aiMenu.addItem(i)
-            }
-            let aiItem = item("AI chat service", nil); aiItem.submenu = aiMenu; m.addItem(aiItem)
-        }
         let hover = item("Open when pointer hits the screen edge", #selector(toggleHover))
         hover.state = Prefs.hoverEnabled ? .on : .off
         m.addItem(hover)
@@ -1552,7 +1696,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         m.addItem(.separator())
         if on.contains(.telegram) { m.addItem(item("Reload Telegram", #selector(reloadTelegram))) }
-        if on.contains(.ai) { m.addItem(item("Reload AI chat", #selector(reloadAI))) }
         m.addItem(item("Show data folder", #selector(showDataFolder)))
         if #available(macOS 13.0, *) {
             let login = item("Open at login", #selector(toggleLogin))
@@ -1568,10 +1711,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func applyMode() {
         let m = Prefs.mode
-        if m == .ai { ensureAIView() }
         webView.isHidden = m != .telegram
-        aiView?.isHidden = m != .ai
-        localView.isHidden = !m.isLocal
+        let ref = refOwner == m && refView != nil
+        refView?.isHidden = !ref
+        if ref { refView?.frame = localView.frame }
+        localView.isHidden = !m.isLocal || ref
         tabs.selected = Prefs.enabledModes.firstIndex(of: m) ?? 0
         content.layer?.backgroundColor = m.isLocal ? NSColor.clear.cgColor : NSColor.windowBackgroundColor.cgColor
         if m.isLocal { callLocal("SP.setMode", jsonString(m.rawValue)) }
@@ -1930,13 +2074,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         rebuildMenu()
     }
     @objc func reloadTelegram() { webView.load(URLRequest(url: telegramURL)) }
-    @objc func reloadAI() { ensureAIView().load(URLRequest(url: Prefs.aiProvider.url)) }
     @objc func toggleModeMenu(_ sender: NSMenuItem) {
         let m = PanelMode.allCases[sender.tag]
         if !setMode(m, enabled: !Prefs.enabledModes.contains(m)) { NSSound.beep() }
-    }
-    @objc func setAIProviderMenu(_ sender: NSMenuItem) {
-        if aiProviders.indices.contains(sender.tag) { setAIProvider(aiProviders[sender.tag]) }
     }
     @objc func showDataFolder() { NSWorkspace.shared.activateFileViewerSelecting([Store.dir]) }
     @objc func toggleLogin() {
@@ -2057,6 +2197,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
     }
 
+    func scheduleFileReminder(id: String, at: Double, title: String, body: String) {
+        let date = Date(timeIntervalSince1970: at / 1000)
+        guard date > Date() else { return }
+        let c = UNMutableNotificationContent()
+        c.title = title; c.body = body; c.sound = .default
+        c.userInfo = ["mode": PanelMode.files.rawValue, "file": id]
+        if #available(macOS 12.0, *) { c.interruptionLevel = .timeSensitive }
+        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "file-\(id)-\(Int(at))", content: c,
+                                                                     trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+    }
+
     func scheduleReminder(id: String, at: Double, title: String, body: String) {
         let center = UNUserNotificationCenter.current()
         let rid = "todo-" + id
@@ -2074,6 +2226,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "ref" {
+            if (message.body as? String) == "browser", let u = refView?.url { NSWorkspace.shared.open(u) }
+            else { closeRef() }
+            return
+        }
         guard message.name == "notify", let d = message.body as? [String: Any] else { return }
         if visible && panel.isKeyWindow && Prefs.mode == .telegram { return }
         postNotification(title: d["title"] as? String ?? "Telegram", body: d["body"] as? String ?? "",
@@ -2086,10 +2243,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let m = PanelMode(rawValue: info["mode"] as? String ?? "") ?? .telegram
         let nid = info["nid"] as? String ?? ""
         let todo = info["todo"] as? String ?? ""
+        let file = info["file"] as? String ?? ""
         DispatchQueue.main.async {
             self.setPanelMode(m)
             self.show(mode: .sticky)
             if !todo.isEmpty { self.callLocal("SP.calOpenTodo", self.jsonString(todo)) }
+            if !file.isEmpty { self.callLocal("SP.filesOpenItem", self.jsonString(file)) }
             if m == .telegram, !nid.isEmpty {
                 let js = "(function(){var n=window.__tsN&&window.__tsN['\(nid)'];if(n){try{if(n.onclick)n.onclick.call(n,{target:n,preventDefault:function(){}});n.dispatchEvent(new Event('click'));}catch(e){}}})()"
                 self.webView.evaluateJavaScript(js, completionHandler: nil)
@@ -2108,8 +2267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let u = navigationAction.request.url, ["http", "https", "mailto", "tel"].contains(u.scheme ?? "") {
-            // AI chat: sign-in pop-ups (Google, Apple, Microsoft…) and the service's own pages stay in the panel.
-            if webView === aiView, let host = u.host, hostMatches(host, Prefs.aiProvider.hosts + authHosts) {
+            // Reference viewer: the reference sites' own pages stay in the panel.
+            if webView === refView, let host = u.host, hostMatches(host, refHosts) {
                 webView.load(navigationAction.request)
             } else {
                 NSWorkspace.shared.open(u)
@@ -2194,9 +2353,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 NSWorkspace.shared.open(u)
                 decisionHandler(.cancel); return
             }
-            if webView === aiView, navigationAction.navigationType == .linkActivated,
-               ["http", "https"].contains(scheme), let host = u.host, !hostMatches(host, Prefs.aiProvider.hosts + authHosts) {
-                NSWorkspace.shared.open(u) // links in answers open in the browser
+            if webView === refView, navigationAction.navigationType == .linkActivated,
+               ["http", "https"].contains(scheme), let host = u.host, !hostMatches(host, refHosts + ["accounts.google.com", "appleid.apple.com", "login.microsoftonline.com"]) {
+                NSWorkspace.shared.open(u) // links to other sites open in the browser
                 decisionHandler(.cancel); return
             }
         }
@@ -2222,7 +2381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if webView === localView { localIsReady = false; localView.load(URLRequest(url: localURL)) }
-        else if webView === aiView { webView.load(URLRequest(url: Prefs.aiProvider.url)) }
+        else if webView === refView { webView.reload() }
         else { webView.load(URLRequest(url: telegramURL)) }
     }
 
@@ -2244,6 +2403,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func downloadDidFinish(_ download: WKDownload) {
         postNotification(title: "Download finished", body: "Saved to your Downloads folder", info: ["mode": "telegram"])
+    }
+}
+
+extension AppDelegate: NSDraggingSource {
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy, .link, .generic] : []
+    }
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        modalActive = false
     }
 }
 

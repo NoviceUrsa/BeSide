@@ -21,7 +21,7 @@ echo "→ compile"
 ARCHS="${ARCHS:-$(uname -m)}"
 BINS=()
 for a in $ARCHS; do
-  swiftc -O -swift-version 5 -target "$a-apple-macos13.0" main.swift -o "build/BeSide-$a"
+  swiftc -O -swift-version 5 -target "$a-apple-macos13.0" main.swift files.swift refs.swift -o "build/BeSide-$a"
   BINS+=("build/BeSide-$a")
 done
 lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/BeSide"

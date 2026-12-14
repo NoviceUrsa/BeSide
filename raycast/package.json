@@ -1,0 +1,55 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "beside",
+  "title": "BeSide",
+  "description": "Search BeSide's clinical calculators (built-in and MDCalc) and open the BeSide panel straight to one; look up a drug in Med References, search Files, add a to-do.",
+  "icon": "icon.png",
+  "author": "beaburgonio",
+  "categories": ["Productivity", "Applications"],
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "search-calculators",
+      "title": "Search Calculators",
+      "subtitle": "BeSide",
+      "description": "Search built-in calculators and the MDCalc index; opens the BeSide panel to the one you pick.",
+      "mode": "view"
+    },
+    {
+      "name": "lookup-drug",
+      "title": "Look Up Drug",
+      "subtitle": "BeSide Med References",
+      "description": "Renal dosing and LiverTox for a drug, in the BeSide panel.",
+      "mode": "no-view",
+      "arguments": [{ "name": "drug", "placeholder": "Drug name", "type": "text", "required": true }]
+    },
+    {
+      "name": "search-files",
+      "title": "Search Files by Content",
+      "subtitle": "BeSide Files",
+      "description": "Search what's inside the files in your BeSide folders.",
+      "mode": "no-view",
+      "arguments": [{ "name": "query", "placeholder": "What's inside the file", "type": "text", "required": true }]
+    },
+    {
+      "name": "add-todo",
+      "title": "Add To-Do",
+      "subtitle": "BeSide",
+      "description": "Add a to-do to BeSide. Type naturally, e.g. Call lab tomorrow 3pm #ward, or Pay rent monthly.",
+      "mode": "no-view",
+      "arguments": [{ "name": "title", "placeholder": "Call lab tomorrow 3pm #ward", "type": "text", "required": true }]
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^1.104.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.17",
+    "@types/react": "19.0.10",
+    "typescript": "^5.4.5"
+  },
+  "scripts": {
+    "build": "ray build -e dist -o dist",
+    "dev": "ray develop"
+  }
+}

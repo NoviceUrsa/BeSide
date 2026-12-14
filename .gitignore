@@ -2,3 +2,5 @@ build/
 dist/
 .DS_Store
 *.xcuserstate
+raycast/node_modules/
+raycast/dist/

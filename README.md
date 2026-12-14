@@ -5,7 +5,7 @@
 <h1 align="center">BeSide</h1>
 
 <p align="center">
-  A slide-over side panel for macOS: Telegram, quick notes with live math, clipboard history, clinical calculators, your calendar and AI chat, always one hover or hotkey away.
+  A slide-over side panel for macOS: Telegram, quick notes with live math, clipboard history, clinical calculators, your calendar and to-dos, drug references, and a search of what's inside your files, always one hover or hotkey away.
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@
 - **Adjustable** width, height, vertical position, and side of the screen (left or right).
 - **Pin on top** keeps the panel open over other windows until you unpin it.
 - **Tab bar options:** top or side rail, shown only on hover, or a borderless mode with no glass frame.
-- **Six modes:** Telegram, Notes, Clipboard, Calculators, Calendar and AI chat. Switch with the tab bar or **⌘1–⌘6**.
+- **Seven modes:** Telegram, Notes, Clipboard, Calculators, Calendar & to-dos, Med References and Files. Switch with the tab bar or **⌘1–⌘7**.
   - **Choose the switch keys** in Settings › Switch with: ⌘, ⌥, ⌃, ⌃⌥ or ⇧⌘ plus a number, or off. The tab-bar hints follow your choice.
   - **Turn any mode off** in Settings › Modes (or the menu bar › Modes). It disappears from the tab bar, its hotkey stops, and the numbers follow the modes that are left. At least one mode stays on.
 - Runs from the menu bar (no Dock icon). Optional **Open at login**.
@@ -70,7 +70,9 @@
 - Configurable history size.
 
 ### ⌘4 · Calculators
-46 clinical calculators. Values are in SI units by default; each input can switch units and converts the value already typed, and one SI/US switch changes them all.
+107 built-in clinical calculators, plus a searchable index of all 884 MDCalc calculators. Search finds both: built-in ones open in BeSide's own sheet; the others open the MDCalc page inside the panel (‹ BeSide takes you back). Values are in SI units by default; each input can switch units and converts the value already typed, and one SI/US switch changes them all.
+- New built-ins include **vancomycin AUC dosing** (empiric, from one level, or from two levels by Sawchuk–Zaske; Buelga, Adane, Roberts or Masich population models chosen by weight, BMI and critical illness, as ClinCalc does) and the **AHA PREVENT** 10- and 30-year total CVD, ASCVD and heart-failure risk (base model; it reproduces the worked example in Khan 2024).
+  - Vancomycin is not a Bayesian fit; it is not for dialysis, CRRT, unstable renal function, children, cystic fibrosis or burns.
 - **Home:** your last result, pinned calculators as cards, recently used, and category chips.
 - **Each calculator** is a single sheet: questions with tap-to-answer choices, number fields with ‹ › steppers (or ↑/↓), then the result as a sentence with a ruler gauge that marks where the value sits against the reference range or score tiers.
 - Each result shows a component breakdown.
@@ -88,8 +90,14 @@
 | Infection | CURB-65 |
 | GI & liver | Child–Pugh · MELD-Na & MELD 3.0 · Maddrey DF · Glasgow–Blatchford · BISAP · SAAG |
 | Haematology | PLASMIC · 4Ts (HIT) · ANC · Reticulocyte production index · ISTH overt DIC |
-| Endocrine & rheumatology | Burch–Wartofsky · Steroid conversion · SLEDAI-2K |
-| General | BMI, BSA & body weights · Maintenance fluids · SI ⇄ conventional units |
+| Endocrine & rheumatology | Burch–Wartofsky · Steroid conversion · SLEDAI-2K · HOMA-IR · eAG · DAS28 (ESR/CRP) · CDAI & SDAI · ASDAS-CRP · EULAR/ACR 2019 SLE · ACR/EULAR 2010 RA |
+| Renal (new) | eGFR with cystatin C (CKD-EPI 2021) · KDIGO AKI stage · Sodium deficit · Bicarbonate deficit · Urine anion gap · TTKG · Urine protein:creatinine |
+| Cardio & VTE (new) | AHA PREVENT · LDL-C (Sampson & Friedewald) · RCRI · CHA₂DS₂-VA · ORBIT · Geneva (simplified) · PESI · sPESI · Khorana · Duke treadmill · H₂FPEF |
+| Lungs, ICU & infection (new) | Light's criteria · PSI/PORT · SMART-COP · ROX · SpO₂/FiO₂ · NEWS2 · BODE · Centor/McIsaac · MASCC · Pitt bacteremia · Parkland |
+| GI & liver (new) | FIB-4 · APRI · NAFLD fibrosis score · Lille · Rockall · AIMS65 · Ranson · ALBI · R factor |
+| Haematology (new) | Mentzer · Iron deficit (Ganzoni) · Platelet CCI · HScore |
+| Neuro & psych (new) | NIHSS · ICH score · ABCD² · CIWA-Ar · PHQ-9 · GAD-7 · AUDIT-C · 4AT |
+| Drugs & general | Vancomycin · MME (CDC 2022) · Charlson · Braden · BMI, BSA & body weights · Maintenance fluids · SI ⇄ conventional units |
 
 > **Clinical disclaimer:** the calculators support clinical judgement; they don't replace it. Check inputs, units and results against the primary source and your institution's protocols before acting on them.
 
@@ -99,7 +107,16 @@ Your events and a to-do planner side by side.
 - **To-dos** have notes, a checklist, tags, a start date, a **deadline** (shown as days left) and a **reminder** that arrives as a time-sensitive Mac notification. Completed items stay for a moment so you can undo, then move to the Logbook.
 - **Type naturally:** `Call lab tomorrow 3pm #ward` sets the date, a 3 PM reminder and a tag; `Submit CF2 by friday` sets a deadline; `read NEJM someday` and `renew license tonight` file themselves.
 - The **+** button adds a to-do to the current list (⌥-click for a project, heading or area). **Quick Find** (⌘F) searches lists, projects, tags and to-dos.
-- Keys: ⌘N new, ⌘K complete, ⌘T today, ⌘E this evening, ⌘O someday, ⌘⌫ delete, ⌘↑/↓ reorder, ↑/↓ select, ↵ open, 1–6 switch lists.
+- Keys: ⌘N new, ⌘K complete, ⌘T today, ⌘E this evening, ⌘O someday, ⌘⌫ delete, ⌘↑/↓ reorder, ↑/↓ select, ↵ open, 1–6 switch lists, ⇧⌘M Quick Move, ⇧⌘R repeat, ⌘A select all.
+- **Repeating to-dos:** `Pay rent monthly`, `Rounds every weekday 7am`, `Water plants every 3 days after completion`. Completing one schedules the next; Upcoming shows the coming repeats.
+- **Drag and drop:** reorder; drop on a day in Upcoming to reschedule; on a list in the top bar, a project, area or tag to move it; on This Evening; or into the second pane. Drag a heading to move it with its to-dos; archive a heading to send its to-dos to the Logbook.
+- **Magic Plus:** click for a new to-do, or drag it to where the to-do should go (a row, a heading, a day, a list); in a project, drop it on the left edge for a new heading.
+- **Jump Start:** hover a to-do and click the calendar button for Today, This Evening, a date (type “in four days”), a reminder, a repeat, or Someday.
+- **Type Travel:** start typing anywhere to jump to a list, project, tag or to-do.
+- **Multiple selection:** ⌘- or ⇧-click to select several, then complete, schedule, move, tag or delete them together.
+- **Paste a bulleted list** into a checklist to make checklist items; paste several lines into a new to-do to make several to-dos.
+- **Second pane** (the split button) shows another list below, so you can drag to-dos between them. **Slim mode** hides the list bar. **Trash** keeps deleted to-dos for 30 days. Notes show Markdown.
+- Add to-dos from Shortcuts, Raycast or scripts: `open "beside://todo/add?title=Call%20lab%20tomorrow%203pm&tags=ward"`.
 - To-dos stay on your Mac in BeSide's own data; they aren't added to Apple Reminders.
 
 **Events:**
@@ -116,11 +133,24 @@ Your events and a to-do planner side by side.
 - Choose which calendars to show, which one new events go to, and the default alert.
 - In Upcoming: **T** today, **← →** previous/next day.
 
-### ⌘6 · AI chat
-- **Claude, ChatGPT, Gemini or Perplexity** in the panel, chosen in Settings › AI chat or the menu bar.
-- It's the service's own website, so you sign in once with your existing account. There's no API key and no extra cost beyond your plan with that service.
-- Links in answers open in your browser; sign-in pages stay in the panel.
-- The page keeps working while the panel is hidden, so a long answer keeps generating.
+### ⌘6 · Med References
+One search across three sources, with a CrCl box and an RRT switch (HD, PD, CRRT, HDF) that highlight the dose row that applies.
+- **Renal dosing** from your own copy of *The Renal Drug Handbook* (PDF): click **Import PDF…** and BeSide reads it on your Mac into a searchable index of its ~900 monographs (normal dose, GFR bands, RRT, pharmacokinetics, interactions, administration). The book isn't bundled with BeSide and isn't uploaded anywhere. Copy the applicable row for the chart.
+- **LiverTox** (NIDDK; copyright free): one download from NCBI (~200 MB, ~6 MB kept) gives likelihood scores (A–E), drug class, hepatotoxicity, mechanism and management for ~1,400 drugs and supplements, with a link to the full chapter.
+- **Sanford Guide:** a subscription product, so BeSide opens the official web edition inside the panel for you to sign in; it doesn't copy its content.
+
+### ⌘7 · Files (Kepter-style)
+Find files by what's inside them.
+- Choose folders to watch (Desktop, Documents, Downloads or any other). BeSide reads each file where it sits: PDF text (and OCR for scanned pages), Word/RTF/text, Excel and PowerPoint text, words in images and screenshots (on-device text recognition), zip contents, and, if you turn it on, what's said in voice memos and videos (on-device speech recognition).
+- Type what you'd say: `electric bill october`, `cbc result 2026`, `boarding pass`. Results are tiles with thumbnails and the matching line.
+- Filters (images, screenshots, documents, videos, audio; one folder), sorting by date, amount, printed date or sender, automatic **stacks** (bills & receipts, lab results, tickets, certificates, screenshots, zips & installers) and your own stacks.
+- Identical files collapse into one tile with a count; similar images are shown together. Dates found in a file can set a reminder that opens it.
+- Right-click: open, rename, share, show in Finder, add to a stack, move to Trash. Drag a tile out to drop the real file into another app. Zips are listed and only unzipped when you click **Unzip**.
+- New screenshots and downloads appear as they're saved. Files in iCloud that aren't downloaded stay searchable from what was read before, without downloading them. Disk images and installers are shown but not opened; code projects show as one tile; folders whose name ends in `.noindex` are skipped.
+- The index is encrypted (AES-GCM, key in your Keychain) and lives in `~/Library/Application Support/BeSide/files/`. Nothing is moved, copied or uploaded.
+
+### Raycast
+The `raycast/` folder is a Raycast extension with four commands: **Search Calculators** (all built-in and MDCalc calculators; ↵ opens the BeSide panel straight to it), **Look Up Drug**, **Search Files by Content** and **Add To-Do**. To install it: `cd raycast && npm install && npm run build`, then import the folder in Raycast (Extensions › Import Extension), or run `npm run dev` once.
 
 ---
 
@@ -197,8 +227,8 @@ defaults delete com.beaburgonio.beside
 
 | Shortcut | Action |
 |---|---|
-| ⌃⌥T / ⌃⌥N / ⌃⌥V / ⌃⌥C / ⌃⌥K / ⌃⌥A | Open the panel in Telegram / Notes / Clipboard / Calculators / Calendar / AI chat. Change or turn off each one from the menu bar. |
-| ⌘1 – ⌘6 | Switch mode (the nth mode that's turned on). Change the modifier in Settings › Switch with. |
+| ⌃⌥T / ⌃⌥N / ⌃⌥V / ⌃⌥C / ⌃⌥K | Open the panel in Telegram / Notes / Clipboard / Calculators / Calendar. Change or turn off each one from the menu bar. |
+| ⌘1 – ⌘7 | Switch mode (the nth mode that's turned on). Change the modifier in Settings › Switch with. |
 | ⌘, | Settings |
 | ⌘W | Hide the panel |
 | ⌘R | Reload the current mode |
@@ -207,7 +237,9 @@ defaults delete com.beaburgonio.beside
 | ⌥⌘T / ⌥⌘P | Notes: next theme / pin note |
 | ⇧⌘L / ⇧⌘R / ⇧⌘A / ⇧⌘P | Notes: lock / read-only / archive / print or PDF |
 | ⌥1 – ⌥9 | Quick-paste a clipboard item, or open a Notes slot (⌘1–9 when modes switch with ⌥) |
-| ⌘N / ⌘K / ⌘F | Calendar: new to-do / complete / Quick Find |
+| ⌘N / ⌘K / ⌘F | Calendar: new to-do / complete / Quick Find (or just start typing) |
+| ⇧⌘M / ⇧⌘R | Calendar: Quick Move / repeat |
+| ⌃⌥R / ⌃⌥F | Open the panel in Med References / Files |
 | ⇧⌘↵ | Copy a calculator result with its breakdown |
 
 ## Data & privacy
@@ -216,26 +248,34 @@ BeSide keeps its own data on your Mac:
 | What | Where |
 |---|---|
 | Notes, clipboard, calculator state, calendar choices, to-dos, attachments, backups | `~/Library/Application Support/BeSide/` |
-| Telegram Web and AI chat sessions | `~/Library/WebKit/com.beaburgonio.beside/` |
+| Renal dosing and LiverTox indexes (built on your Mac) | `~/Library/Application Support/BeSide/refs/` |
+| Files index (encrypted) | `~/Library/Application Support/BeSide/files/` |
+| Telegram Web, MDCalc and Sanford sessions | `~/Library/WebKit/com.beaburgonio.beside/` |
 | Settings | `defaults read com.beaburgonio.beside` |
 
 - **Calendar:** events are read from, and written to, macOS Calendar through Apple's EventKit. BeSide doesn't copy them anywhere; it only saves which calendars you hid and where new events go.
-- **AI chat:** what you type goes to the service you picked (Anthropic, OpenAI, Google or Perplexity), under that service's terms and your account settings. Don't enter identifiable patient information unless your institution allows that service.
+- **Files:** reading, text recognition and transcription all run on your Mac. macOS asks once for access to Desktop, Documents and Downloads, and for speech recognition if you turn transcription on. After an update, macOS may ask once to let BeSide read its index key from the Keychain; choose Always Allow.
+- **Med References:** the Renal Drug Handbook index is made from your own PDF and stays on your Mac. LiverTox is downloaded from NCBI. MDCalc and Sanford pages load from their own sites.
 
-The only network requests besides Telegram and the AI service are:
+The only network requests besides Telegram, and MDCalc or Sanford pages you open, are:
 - exchange rates from open.er-api.com;
-- link previews, if turned on. These are fetched from the copied link's own site; local and IP addresses are skipped.
+- link previews, if turned on. These are fetched from the copied link's own site; local and IP addresses are skipped;
+- the LiverTox download from ftp.ncbi.nlm.nih.gov, when you ask for it.
 
 ## Project layout
 
 | Path | What it is |
 |---|---|
-| `main.swift` | Native app: panel, edge-hover detection, hotkeys, menu-bar item, settings, clipboard watcher, OCR, `spn://` scheme and bridge |
+| `main.swift` | Native app: panel, edge-hover detection, hotkeys, menu-bar item, settings, clipboard watcher, OCR, `spn://` scheme and bridge, `beside://` URL scheme, reference viewer |
+| `files.swift` | Files mode: folder watching, text extraction (PDF, OCR, speech), encrypted index, search |
+| `refs.swift` | Med References: Renal Drug Handbook import, LiverTox download and index |
+| `raycast/` | Raycast extension |
+| `tools/` | `mdc_parse.py` (rebuilds `web/mdcalc.js` from mdcalc.com/all) and `prevent_coefs.py` (the PREVENT coefficient table) |
 | `web/` | Notes, Clipboard, Calculators (`calc.js`) and Calendar (`cal.js`) UI, in vanilla JS/CSS |
 | `make_icon.swift` | Draws the app icon |
 | `build.sh` / `install.sh` / `release.sh` | Build, install, and package the release .dmg |
 | `docs/` | README images. `docs/src/` holds their HTML sources, `docs/demo/` the demo data, and `render_html.swift` renders a page to PNG |
-| `test_math.js` / `test_calc.js` / `test_cal.js` / `test_todo.js` | Tests for the notes math engine, the calculators, the Calendar quick-add parser, and to-do parsing, list placement and inline calculator commands. Run with `for t in test_*.js; do node $t; done` |
+| `test_*.js` | Tests: notes math, calculators (including PREVENT and vancomycin worked examples), Calendar quick-add, to-dos and repeats, Med References parsing. Run with `for t in test_*.js; do node $t; done` |
 | `shot.swift` | Offscreen screenshot harness for the web UI |
 
 ## Calculator references
@@ -262,5 +302,6 @@ The only network requests besides Telegram and the AI service are:
 - Gladman DD, et al. Systemic Lupus Erythematosus Disease Activity Index 2000. *J Rheumatol.* 2002;29:288–91.
 
 ## Credits
-- Inspired by [Slidepad](https://slidepad.app/), [Sidenotes](https://www.apptorium.com/sidenotes), [Antinote](https://antinote.io/), [Paste](https://pasteapp.io/) and [Things](https://culturedcode.com/things/).
+- Inspired by [Slidepad](https://slidepad.app/), [Sidenotes](https://www.apptorium.com/sidenotes), [Antinote](https://antinote.io/), [Paste](https://pasteapp.io/), [Things](https://culturedcode.com/things/), [Kepter](https://kepter.app/) and [ClinCalc](https://clincalc.com/vancomycin/).
+- Calculator index: [MDCalc](https://www.mdcalc.com/) (titles and links only). Liver injury data: [LiverTox](https://www.ncbi.nlm.nih.gov/books/NBK547852/), NIDDK. PREVENT: Khan SS et al., *Circulation* 2024, and the AHA [PREVENT calculator](https://professional.heart.org/en/guidelines-and-statements/prevent-calculator).
 - Written from scratch; no code from those apps is used.

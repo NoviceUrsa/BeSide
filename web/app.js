@@ -14,7 +14,9 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const SELF = 'com.beaburgonio.beside';
-const LOCAL_APPS = ['notes', 'clips', 'calc', 'calendar']; // modes drawn by this web app
+const LOCAL_APPS = ['notes', 'clips', 'calc', 'calendar', 'refs', 'files'];
+/** Modes drawn by their own module (calc.js, cal.js, refs.js, files.js). */
+const MOD = (a) => ({ calc: window.CALC, calendar: window.CAL, refs: window.REFS, files: window.FILES })[a]; // modes drawn by this web app
 const DAY_MS = 86400000;
 // Mode switching uses a modifier + 1–9 chosen in Settings. Quick keys (clipboard paste, note slots) use ⌥ 1–9,
 // or ⌘ 1–9 when modes are switched with ⌥.
@@ -2054,10 +2056,11 @@ function render() {
   document.body.classList.toggle('calc', S.ui.app === 'calc');
   document.body.classList.toggle('clips', S.ui.app === 'clips');
   document.body.classList.toggle('cal', S.ui.app === 'calendar');
+  document.body.classList.toggle('refs', S.ui.app === 'refs');
+  document.body.classList.toggle('files', S.ui.app === 'files');
   if (S.ui.app !== 'notes') document.body.classList.remove('focus');
   if (S.ui.app === 'clips') renderClips();
-  else if (S.ui.app === 'calc') window.CALC.render();
-  else if (S.ui.app === 'calendar') window.CAL.render();
+  else if (MOD(S.ui.app)) MOD(S.ui.app).render();
   else renderNotes();
 }
 
@@ -2074,8 +2077,7 @@ window.SP = {
   },
   onShow() {
     if (!S) return;
-    if (S.ui.app === 'calc') { window.CALC.onShow(); return; }
-    if (S.ui.app === 'calendar') { window.CAL.onShow(); return; }
+    if (MOD(S.ui.app)) { MOD(S.ui.app).onShow(); return; }
     if (S.ui.app === 'clips') {
       cSel = 0; cMulti.clear();
       renderClipList();
@@ -2087,6 +2089,17 @@ window.SP = {
   calChanged() { if (window.CAL) window.CAL.changed(); },
   /** A to-do reminder was clicked. */
   calOpenTodo(id) { if (window.CAL) window.CAL.openTodo(id); },
+  /** Files mode: the index changed / a file reminder was clicked / beside://files?q= */
+  filesChanged() { if (window.FILES) window.FILES.changed(); },
+  filesOpenItem(id) { if (window.FILES) window.FILES.openItem(id); },
+  filesSearch(q) { if (window.FILES) window.FILES.search(q); },
+  /** beside://todo/add?title=… (Shortcuts, Raycast, scripts) */
+  calAdd(q) { if (window.CAL) window.CAL.addFromURL(q); },
+  /** beside://refs?q= */
+  refsSearch(q) { if (window.REFS) window.REFS.search(q); },
+  /** beside://calc/<id> and beside://mdcalc/<id> (Raycast) */
+  openCalc(id) { if (window.CALC) window.CALC.openById(id); },
+  openMDCalc(id) { if (window.CALC) window.CALC.openMDCalc(id); },
   /** The mode-switch modifier changed in Settings (cmd | opt | ctrl | ctrlopt | shiftcmd | off). */
   setKeys(id) { MODEKEY = id || 'cmd'; if (S) render(); },
   /** Called by the native side when the panel hides or the app quits, so nothing waits in a debounce. */
@@ -2100,6 +2113,8 @@ window.SP = {
     if (C) native({ type: 'save', name: 'clips', data: JSON.stringify(C) });
     if (window.CALC) window.CALC.flush();
     if (window.CAL) window.CAL.flush();
+    if (window.REFS) window.REFS.flush();
+    if (window.FILES) window.FILES.flush();
   },
 };
 
@@ -2112,8 +2127,7 @@ function onDocClick(e) {
   if (res) { native({ type: 'copy', text: res.dataset.copy }); toast('Copied ' + res.dataset.copy); return; }
   const tm = t.closest('.timer[data-tk]');
   if (tm) { timerClick(tm.dataset.tk, e.altKey); return; }
-  if (S.ui.app === 'calc') { window.CALC.click(e); return; }
-  if (S.ui.app === 'calendar') { window.CAL.click(e); return; }
+  if (MOD(S.ui.app)) { MOD(S.ui.app).click(e); return; }
 
   if (S.ui.app === 'clips') {
     const fc = t.closest('[data-cfilter]');
@@ -2154,8 +2168,7 @@ function onDocClick(e) {
 
 function onDocKey(e) {
   if (sheetOpen) return;
-  if (S.ui.app === 'calc') { window.CALC.key(e); return; }
-  if (S.ui.app === 'calendar') { window.CAL.key(e); return; }
+  if (MOD(S.ui.app)) { MOD(S.ui.app).key(e); return; }
   if (S.ui.app === 'clips') { clipKey(e); return; }
   const k = e.key.toLowerCase();
   if (e.key === 'Escape') {
@@ -2302,6 +2315,8 @@ async function boot() {
   bindShell();
   if (window.CALC) await window.CALC.load();
   if (window.CAL) await window.CAL.load();
+  if (window.REFS) await window.REFS.load();
+  if (window.FILES) await window.FILES.load();
   const info = (await native({ type: 'ready' })) || {};
   const want = window.__pendingMode || info.mode;
   S.ui.app = LOCAL_APPS.includes(want) ? want : 'notes';

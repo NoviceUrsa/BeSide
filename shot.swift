@@ -61,6 +61,26 @@ final class Harness: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithRep
         case "calStatus": replyHandler("full", nil)
         case "calCalendars": replyHandler(["calendars": demoCalendars, "defaultId": "work"], nil)
         case "calEvents": replyHandler(demoEvents(), nil)
+        // Med References: read the indexes from $BESIDE_REFS (local checks only; never used for README images)
+        case "refsStatus":
+            let dir = ProcessInfo.processInfo.environment["BESIDE_REFS"] ?? ""
+            var st: [String: Any] = ["ltProgress": -1]
+            for n in ["renal", "livertox"] where !dir.isEmpty && FileManager.default.fileExists(atPath: dir + "/\(n).json") { st[n] = ["count": 1] }
+            replyHandler(st, nil)
+        case "refsLoad":
+            let dir = ProcessInfo.processInfo.environment["BESIDE_REFS"] ?? ""
+            replyHandler(dir.isEmpty ? nil : try? String(contentsOfFile: dir + "/\(d["name"] as? String ?? "").json", encoding: .utf8), nil)
+        // Files: demo tiles made from the repo's own images
+        case "filesStatus": replyHandler(["folders": [webDir.deletingLastPathComponent().path + "/docs"], "busy": false, "done": 9, "total": 9, "transcribe": false], nil)
+        case "filesSearch":
+            let docs = webDir.deletingLastPathComponent().appendingPathComponent("docs/images")
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: docs.path)) ?? []).filter { $0.hasSuffix(".png") }.sorted()
+            let items: [[String: Any]] = names.enumerated().map { i, n in
+                ["id": "f\(i)", "name": n, "path": docs.appendingPathComponent(n).path, "kind": n.hasPrefix("shot") ? "screenshot" : "image", "size": 200000,
+                 "mtime": Date().timeIntervalSince1970 * 1000 - Double(i) * 3.6e6, "dups": i == 1 ? 2 : 1, "snip": "", "amount": 0, "printed": 0, "from": "", "cloud": false, "zip": 0]
+            }
+            replyHandler(["items": items, "total": items.count, "count": items.count,
+                          "stacks": [["id": "bills", "name": "Bills & receipts"], ["id": "labs", "name": "Lab results"], ["id": "screens", "name": "Screenshots"]]], nil)
         default: replyHandler(nil, nil)
         }
     }

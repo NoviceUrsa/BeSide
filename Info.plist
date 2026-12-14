@@ -9,14 +9,24 @@
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>2.1</string>
-    <key>CFBundleVersion</key><string>3</string>
+    <key>CFBundleVersion</key><string>4</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSMicrophoneUsageDescription</key><string>Telegram and AI chat use the microphone for voice messages, calls and voice input.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Telegram uses the microphone for voice messages and calls.</string>
     <key>NSCameraUsageDescription</key><string>Telegram uses the camera for video messages and calls.</string>
     <key>NSAppleEventsUsageDescription</key><string>BeSide can send a note to Apple Notes, or open a day in Calendar, when you ask it to.</string>
     <key>NSCalendarsUsageDescription</key><string>BeSide shows your calendar events in its Calendar panel and adds the events you create there.</string>
     <key>NSCalendarsFullAccessUsageDescription</key><string>BeSide shows your calendar events in its Calendar panel and adds the events you create there.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>If you turn it on, Files mode transcribes voice memos and videos on this Mac so you can search what was said. Nothing is uploaded.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Files mode reads the folders you choose so you can search files by what's inside them. Files stay where they are.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Files mode reads the folders you choose so you can search files by what's inside them. Files stay where they are.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Files mode reads the folders you choose so you can search files by what's inside them. Files stay where they are.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>Files mode reads the folders you choose so you can search files by what's inside them.</string>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>com.beaburgonio.beside</string>
+        <key>CFBundleURLSchemes</key><array><string>beside</string></array>
+    </dict></array>
 </dict>
 </plist>
