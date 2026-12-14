@@ -5,7 +5,7 @@
 <h1 align="center">BeSide</h1>
 
 <p align="center">
-  A slide-over side panel for macOS: Telegram, quick notes with live math, clipboard history, and clinical calculators, always one hover or hotkey away.
+  A slide-over side panel for macOS: Telegram, quick notes with live math, clipboard history, clinical calculators, your calendar and AI chat, always one hover or hotkey away.
 </p>
 
 <p align="center">
@@ -18,7 +18,7 @@
 
 ## Screenshots
 
-![Notes, Clipboard and Calculators modes](docs/images/screenshots.png)
+![Notes, Clipboard, Calculators and Calendar modes](docs/images/screenshots.png)
 
 <sub>The screenshots use made-up demo data from <code>docs/demo/</code>.</sub>
 
@@ -32,7 +32,8 @@
 - **Adjustable** width, height, vertical position, and side of the screen (left or right).
 - **Pin on top** keeps the panel open over other windows until you unpin it.
 - **Tab bar options:** top or side rail, shown only on hover, or a borderless mode with no glass frame.
-- **Four modes**, switched with the tab bar or **⌘1 / ⌘2 / ⌘3 / ⌘4**.
+- **Six modes:** Telegram, Notes, Clipboard, Calculators, Calendar and AI chat. Switch with the tab bar or **⌘1–⌘6**.
+  - **Turn any mode off** in Settings › Modes (or the menu bar › Modes). It disappears from the tab bar, its hotkey stops, and ⌘-numbers follow the modes that are left. At least one mode stays on.
 - Runs from the menu bar (no Dock icon). Optional **Open at login**.
 
 ### ⌘1 · Telegram
@@ -79,6 +80,26 @@
 
 > **Clinical disclaimer:** the calculators support clinical judgement; they don't replace it. Check inputs, units and results against the primary source and your institution's protocols before acting on them.
 
+### ⌘5 · Calendar
+- Shows the calendars on your Mac, including iCloud, Google and Exchange accounts added in System Settings › Internet Accounts.
+- A month grid with coloured dots, and a two-week agenda underneath.
+  - Ongoing events are marked **Now**; past events are dimmed.
+  - Zoom, Meet, Teams and Webex links get a **Join** button.
+- **Quick add in plain words**, with a live preview before you press ↵. For example:
+  - `Clinic tomorrow 1-5pm @ OPD`
+  - `Grand rounds next mon 8am for 2h`
+  - `Batch lunch dec 20 at noon`
+  - `Duty 20 december` (no time: an all-day event)
+- Click an event to open it in Calendar, join the call, copy its details, add it to a note, or delete it.
+- Choose which calendars to show, which one new events go to, and the default alert.
+- Keys: **T** today, **N** new event, **← →** previous/next day, **↑ ↓** previous/next week.
+
+### ⌘6 · AI chat
+- **Claude, ChatGPT, Gemini or Perplexity** in the panel, chosen in Settings › AI chat or the menu bar.
+- It's the service's own website, so you sign in once with your existing account. There's no API key and no extra cost beyond your plan with that service.
+- Links in answers open in your browser; sign-in pages stay in the panel.
+- The page keeps working while the panel is hidden, so a long answer keeps generating.
+
 ---
 
 ## Requirements
@@ -122,7 +143,10 @@ A copy you build yourself opens without the Gatekeeper warning. To build without
 
 ### First run
 1. **Telegram:** press ⌘1 and sign in with the QR code or your phone number.
-2. **Auto-paste (optional):** clicking a clipboard card pastes it into the app you were using. This needs Accessibility access.
+2. **Calendar:** open the Calendar tab and click **Allow calendar access**, then choose **Allow Full Access** in the macOS prompt.
+3. **AI chat:** open the AI tab and sign in to the service.
+   - If Google sign-in is refused inside the panel, use email sign-in instead. Google sometimes blocks sign-in from embedded browsers.
+4. **Auto-paste (optional):** clicking a clipboard card pastes it into the app you were using. This needs Accessibility access.
    - BeSide offers an **Allow** button the first time you paste.
    - You can also turn it on in System Settings › Privacy & Security › Accessibility.
    - Without it, the card is only copied.
@@ -151,9 +175,9 @@ defaults delete com.beaburgonio.beside
 
 | Shortcut | Action |
 |---|---|
-| ⌃⌥T / ⌃⌥N / ⌃⌥V / ⌃⌥C | Open the panel in Telegram / Notes / Clipboard / Calculators. Change or turn off each one from the menu bar. |
-| ⌘1 – ⌘4 | Switch mode |
-| ⌘, | Panel settings |
+| ⌃⌥T / ⌃⌥N / ⌃⌥V / ⌃⌥C / ⌃⌥K / ⌃⌥A | Open the panel in Telegram / Notes / Clipboard / Calculators / Calendar / AI chat. Change or turn off each one from the menu bar. |
+| ⌘1 – ⌘6 | Switch mode (the nth mode that's turned on) |
+| ⌘, | Settings |
 | ⌘W | Hide the panel |
 | ⌘R | Reload the current mode |
 | ⌘+ / ⌘− / ⌘0 | Zoom |
@@ -162,15 +186,18 @@ defaults delete com.beaburgonio.beside
 | ⇧⌘↵ | Copy a calculator result with its breakdown |
 
 ## Data & privacy
-Everything stays on your Mac:
+BeSide keeps its own data on your Mac:
 
 | What | Where |
 |---|---|
-| Notes, clipboard, calculator state, attachments, backups | `~/Library/Application Support/BeSide/` |
-| Telegram Web session | `~/Library/WebKit/com.beaburgonio.beside/` |
+| Notes, clipboard, calculator state, calendar choices, attachments, backups | `~/Library/Application Support/BeSide/` |
+| Telegram Web and AI chat sessions | `~/Library/WebKit/com.beaburgonio.beside/` |
 | Settings | `defaults read com.beaburgonio.beside` |
 
-The only network requests besides Telegram are:
+- **Calendar:** events are read from, and written to, macOS Calendar through Apple's EventKit. BeSide doesn't copy them anywhere; it only saves which calendars you hid and where new events go.
+- **AI chat:** what you type goes to the service you picked (Anthropic, OpenAI, Google or Perplexity), under that service's terms and your account settings. Don't enter identifiable patient information unless your institution allows that service.
+
+The only network requests besides Telegram and the AI service are:
 - exchange rates from open.er-api.com;
 - link previews, if turned on. These are fetched from the copied link's own site; local and IP addresses are skipped.
 
@@ -179,11 +206,11 @@ The only network requests besides Telegram are:
 | Path | What it is |
 |---|---|
 | `main.swift` | Native app: panel, edge-hover detection, hotkeys, menu-bar item, settings, clipboard watcher, OCR, `spn://` scheme and bridge |
-| `web/` | Notes, Clipboard and Calculators UI (vanilla JS/CSS) |
+| `web/` | Notes, Clipboard, Calculators (`calc.js`) and Calendar (`cal.js`) UI, in vanilla JS/CSS |
 | `make_icon.swift` | Draws the app icon |
 | `build.sh` / `install.sh` / `release.sh` | Build, install, and package the release .dmg |
 | `docs/` | README images. `docs/src/` holds their HTML sources, `docs/demo/` the demo data, and `render_html.swift` renders a page to PNG |
-| `test_math.js` / `test_calc.js` | Tests for the notes math engine and the calculators. Run with `node test_math.js && node test_calc.js` |
+| `test_math.js` / `test_calc.js` / `test_cal.js` | Tests for the notes math engine, the calculators and the Calendar quick-add parser. Run with `node test_math.js && node test_calc.js && node test_cal.js` |
 | `shot.swift` | Offscreen screenshot harness for the web UI |
 
 ## Calculator references

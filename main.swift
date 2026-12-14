@@ -1,5 +1,6 @@
-// BeSide — a slide-over panel for macOS with three modes:
-//   Telegram (Telegram Web), Notes (Sidenotes/Antinote-style scratchpad) and Clipboard (Paste-style history).
+// BeSide — a slide-over panel for macOS with six modes, each of which can be switched off in Settings:
+//   Telegram (Telegram Web), Notes (Sidenotes/Antinote-style scratchpad), Clipboard (Paste-style history),
+//   Calculators (clinical formulas), Calendar (macOS calendars via EventKit) and AI chat (Claude, ChatGPT, Gemini or Perplexity on the web).
 // Hover the chosen screen edge or press a hotkey and the panel slides over your work.
 // Build: ./build.sh   Install + launch: ./install.sh
 
@@ -11,6 +12,7 @@ import UserNotifications
 import ServiceManagement
 import Vision
 import QuickLookThumbnailing
+import EventKit
 
 // MARK: - Config
 
@@ -20,7 +22,11 @@ let safariUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.
 let outerRadius: CGFloat = 14
 let innerRadius: CGFloat = 10
 
-enum PanelMode: String, CaseIterable { case telegram, notes, clips, calc }
+enum PanelMode: String, CaseIterable {
+    case telegram, notes, clips, calc, calendar, ai
+    /// Modes drawn by the local web app (the rest are full web pages).
+    var isLocal: Bool { self != .telegram && self != .ai }
+}
 enum Edge: String { case left, right }
 enum ShowMode { case hover, sticky }
 
@@ -35,11 +41,31 @@ let hotkeyPresets: [PanelMode: [HotkeyPreset]] = [
                 hk("⌥⇧V", kVK_ANSI_V, optionKey | shiftKey), hk("Off", 0, 0)],
     .calc:     [hk("⌃⌥C", kVK_ANSI_C, controlKey | optionKey), hk("⌥⇧C", kVK_ANSI_C, optionKey | shiftKey),
                 hk("⌃⌘C", kVK_ANSI_C, controlKey | cmdKey), hk("Off", 0, 0)],
+    .calendar: [hk("⌃⌥K", kVK_ANSI_K, controlKey | optionKey), hk("⌥⇧K", kVK_ANSI_K, optionKey | shiftKey),
+                hk("⌃⌘K", kVK_ANSI_K, controlKey | cmdKey), hk("Off", 0, 0)],
+    .ai:       [hk("⌃⌥A", kVK_ANSI_A, controlKey | optionKey), hk("⌥⇧A", kVK_ANSI_A, optionKey | shiftKey),
+                hk("⌃⌘A", kVK_ANSI_A, controlKey | cmdKey), hk("Off", 0, 0)],
 ]
-let hotkeyIDs: [PanelMode: UInt32] = [.telegram: 1, .notes: 2, .clips: 3, .calc: 4]
-let modeTitles: [PanelMode: String] = [.telegram: "Telegram", .notes: "Notes", .clips: "Clipboard", .calc: "Calculators"]
-let modeIcons = ["paperplane.fill", "note.text", "doc.on.clipboard", "stethoscope"]
-func dataFile(_ name: String) -> String { ["clips", "calc"].contains(name) ? "\(name).json" : "notes.json" }
+let hotkeyIDs: [PanelMode: UInt32] = [.telegram: 1, .notes: 2, .clips: 3, .calc: 4, .calendar: 5, .ai: 6]
+let modeTitles: [PanelMode: String] = [.telegram: "Telegram", .notes: "Notes", .clips: "Clipboard", .calc: "Calculators",
+                                       .calendar: "Calendar", .ai: "AI"]
+let modeLongTitles: [PanelMode: String] = [.telegram: "Telegram", .notes: "Notes", .clips: "Clipboard", .calc: "Calculators",
+                                           .calendar: "Calendar", .ai: "AI chat"]
+let modeIcons: [PanelMode: String] = [.telegram: "paperplane.fill", .notes: "note.text", .clips: "doc.on.clipboard",
+                                      .calc: "stethoscope", .calendar: "calendar", .ai: "sparkles"]
+func dataFile(_ name: String) -> String { ["clips", "calc", "cal"].contains(name) ? "\(name).json" : "notes.json" }
+
+struct AIProvider { let id: String; let name: String; let url: URL; let hosts: [String] }
+let aiProviders: [AIProvider] = [
+    AIProvider(id: "claude", name: "Claude", url: URL(string: "https://claude.ai/new")!, hosts: ["claude.ai", "anthropic.com", "claudeusercontent.com"]),
+    AIProvider(id: "chatgpt", name: "ChatGPT", url: URL(string: "https://chatgpt.com/")!, hosts: ["chatgpt.com", "openai.com", "oaiusercontent.com"]),
+    AIProvider(id: "gemini", name: "Gemini", url: URL(string: "https://gemini.google.com/app")!, hosts: ["gemini.google.com"]),
+    AIProvider(id: "perplexity", name: "Perplexity", url: URL(string: "https://www.perplexity.ai/")!, hosts: ["perplexity.ai"]),
+]
+/// Sign-in pages that must stay inside the AI panel (instead of opening in the browser).
+let authHosts = ["accounts.google.com", "google.com", "gstatic.com", "appleid.apple.com", "apple.com", "login.live.com",
+                 "microsoftonline.com", "auth0.com", "auth.openai.com", "challenges.cloudflare.com", "cloudflare.com", "stripe.com"]
+func hostMatches(_ host: String, _ list: [String]) -> Bool { list.contains { host == $0 || host.hasSuffix("." + $0) } }
 let defaultIgnoredApps = ["com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
                           "com.apple.keychainaccess", "com.apple.Passwords"]
 
@@ -70,19 +96,37 @@ enum Prefs {
     static var barSide: Bool { get { d.bool(forKey: "barSide") } set { d.set(newValue, forKey: "barSide") } }
     static var barHover: Bool { get { d.bool(forKey: "barHover") } set { d.set(newValue, forKey: "barHover") } }
     static var borderless: Bool { get { d.bool(forKey: "borderless") } set { d.set(newValue, forKey: "borderless") } }
+    /// Modes shown in the tab bar, in their fixed order. Never empty.
+    static var enabledModes: [PanelMode] {
+        get {
+            guard let raw = d.stringArray(forKey: "modes.enabled") else { return PanelMode.allCases }
+            let on = PanelMode.allCases.filter { raw.contains($0.rawValue) }
+            return on.isEmpty ? [.notes] : on
+        }
+        set { d.set(newValue.map(\.rawValue), forKey: "modes.enabled") }
+    }
     static var mode: PanelMode {
-        get { PanelMode(rawValue: d.string(forKey: "mode") ?? "telegram") ?? .telegram }
+        get {
+            let m = PanelMode(rawValue: d.string(forKey: "mode") ?? "telegram") ?? .telegram
+            let on = enabledModes
+            return on.contains(m) ? m : on[0]
+        }
         set { d.set(newValue.rawValue, forKey: "mode") }
+    }
+    static var aiProvider: AIProvider {
+        get { aiProviders.first { $0.id == d.string(forKey: "ai.provider") } ?? aiProviders[0] }
+        set { d.set(newValue.id, forKey: "ai.provider") }
     }
     static func hotkeyIndex(_ m: PanelMode) -> Int {
         let key = m == .telegram ? "hotkey" : "hotkey.\(m.rawValue)"
         return min(max(Int(num(key, 0)), 0), hotkeyPresets[m]!.count - 1)
     }
     static func setHotkeyIndex(_ m: PanelMode, _ i: Int) { d.set(i, forKey: m == .telegram ? "hotkey" : "hotkey.\(m.rawValue)") }
+    private static func zoomKey(_ m: PanelMode) -> String { m == .telegram ? "zoom" : m == .ai ? "zoom.ai" : "zoom.local" }
     static func zoom(_ m: PanelMode) -> CGFloat {
-        let z = num(m == .telegram ? "zoom" : "zoom.local", 1); return z > 0 ? CGFloat(z) : 1
+        let z = num(zoomKey(m), 1); return z > 0 ? CGFloat(z) : 1
     }
-    static func setZoom(_ m: PanelMode, _ z: CGFloat) { d.set(Double(z), forKey: m == .telegram ? "zoom" : "zoom.local") }
+    static func setZoom(_ m: PanelMode, _ z: CGFloat) { d.set(Double(z), forKey: zoomKey(m)) }
     static var ignoredApps: [String] {
         get { d.stringArray(forKey: "ignoredApps") ?? defaultIgnoredApps }
         set { d.set(newValue, forKey: "ignoredApps") }
@@ -419,7 +463,117 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
-// MARK: - Bridge for the local web app (notes + clipboard)
+// MARK: - Calendar (EventKit: every calendar account added to macOS — iCloud, Google, Exchange, local)
+
+enum Cal {
+    static let store = EKEventStore()
+
+    static func status() -> String {
+        // raw values: 0 notDetermined, 1 restricted, 2 denied, 3 full access ("authorized" before macOS 14), 4 write-only
+        switch EKEventStore.authorizationStatus(for: .event).rawValue {
+        case 0: return "notDetermined"
+        case 1: return "restricted"
+        case 3: return "full"
+        case 4: return "writeOnly"
+        default: return "denied"
+        }
+    }
+
+    static func request(_ done: @escaping (String) -> Void) {
+        let finish: (Bool, Error?) -> Void = { _, _ in DispatchQueue.main.async { store.reset(); done(status()) } }
+        NSApp.activate(ignoringOtherApps: true)
+        if #available(macOS 14.0, *) { store.requestFullAccessToEvents(completion: finish) }
+        else { store.requestAccess(to: .event, completion: finish) }
+    }
+
+    static func hex(_ c: NSColor?) -> String {
+        guard let c = c?.usingColorSpace(.sRGB) else { return "#8e8e93" }
+        return String(format: "#%02x%02x%02x", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255))
+    }
+
+    static func calendars() -> [String: Any] {
+        let list = store.calendars(for: .event).sorted {
+            ($0.source.title, $0.title) < ($1.source.title, $1.title)
+        }.map { c -> [String: Any] in
+            ["id": c.calendarIdentifier, "title": c.title, "color": hex(c.color), "source": c.source.title,
+             "editable": c.allowsContentModifications]
+        }
+        return ["calendars": list, "defaultId": store.defaultCalendarForNewEvents?.calendarIdentifier ?? ""]
+    }
+
+    static func events(from: Double, to: Double) -> [[String: Any]] {
+        guard to > from, to - from < 400 * 86_400_000 else { return [] }
+        let pred = store.predicateForEvents(withStart: Date(timeIntervalSince1970: from / 1000),
+                                            end: Date(timeIntervalSince1970: to / 1000), calendars: nil)
+        return store.events(matching: pred).sorted { $0.startDate < $1.startDate }.map { e in
+            var d: [String: Any] = [
+                "id": e.eventIdentifier ?? "", "cal": e.calendar.calendarIdentifier, "calTitle": e.calendar.title,
+                "color": hex(e.calendar.color), "title": e.title ?? "", "allDay": e.isAllDay,
+                "start": e.startDate.timeIntervalSince1970 * 1000, "end": e.endDate.timeIntervalSince1970 * 1000,
+                "location": e.location ?? "", "notes": String((e.notes ?? "").prefix(3000)),
+                "url": e.url?.absoluteString ?? "", "recurring": e.hasRecurrenceRules,
+                "editable": e.calendar.allowsContentModifications, "canceled": e.status == .canceled,
+            ]
+            if let a = e.attendees, !a.isEmpty { d["attendees"] = a.count }
+            return d
+        }
+    }
+
+    /// The occurrence with this id that starts at `start` (recurring events share one id).
+    static func occurrence(_ id: String, start: Double) -> EKEvent? {
+        if start > 0 {
+            let s = Date(timeIntervalSince1970: start / 1000)
+            let pred = store.predicateForEvents(withStart: s.addingTimeInterval(-60), end: s.addingTimeInterval(60), calendars: nil)
+            if let e = store.events(matching: pred).first(where: { $0.eventIdentifier == id }) { return e }
+        }
+        return store.event(withIdentifier: id)
+    }
+
+    static func create(_ d: [String: Any]) -> [String: Any] {
+        let e = EKEvent(eventStore: store)
+        e.title = (d["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New event"
+        e.startDate = Date(timeIntervalSince1970: (d["start"] as? Double ?? Date().timeIntervalSince1970 * 1000) / 1000)
+        e.endDate = Date(timeIntervalSince1970: (d["end"] as? Double ?? (e.startDate.timeIntervalSince1970 + 3600) * 1000) / 1000)
+        e.isAllDay = d["allDay"] as? Bool ?? false
+        if let l = d["location"] as? String, !l.isEmpty { e.location = l }
+        if let n = d["notes"] as? String, !n.isEmpty { e.notes = n }
+        let calId = d["cal"] as? String ?? ""
+        e.calendar = store.calendar(withIdentifier: calId).flatMap { $0.allowsContentModifications ? $0 : nil }
+            ?? store.defaultCalendarForNewEvents
+        if let m = d["alert"] as? Double, m >= 0 { e.addAlarm(EKAlarm(relativeOffset: -m * 60)) }
+        guard e.calendar != nil else { return ["ok": false, "error": "No calendar can take new events"] }
+        do {
+            try store.save(e, span: .thisEvent, commit: true)
+            return ["ok": true, "id": e.eventIdentifier ?? "", "calTitle": e.calendar.title]
+        } catch { return ["ok": false, "error": error.localizedDescription] }
+    }
+
+    static func delete(_ id: String, start: Double) -> [String: Any] {
+        guard let e = occurrence(id, start: start) else { return ["ok": false, "error": "Event not found"] }
+        do { try store.remove(e, span: .thisEvent, commit: true); return ["ok": true] }
+        catch { return ["ok": false, "error": error.localizedDescription] }
+    }
+
+    /// Opens the event in Calendar.app (falls back to the event's day).
+    static func open(_ id: String, start: Double) {
+        if let e = occurrence(id, start: start), let u = URL(string: "ical://ekevent/\(e.calendarItemIdentifier)?method=show&options=more"),
+           NSWorkspace.shared.open(u) { return }
+        let day = Date(timeIntervalSince1970: (start > 0 ? start : Date().timeIntervalSince1970 * 1000) / 1000)
+        let src = """
+        tell application "Calendar"
+            activate
+            switch view to day view
+            view calendar at (date "\(DateFormatter.localizedString(from: day, dateStyle: .full, timeStyle: .none))")
+        end tell
+        """
+        var err: NSDictionary?
+        if NSAppleScript(source: src)?.executeAndReturnError(&err) == nil {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
+        }
+    }
+}
+
+// MARK: - Bridge for the local web app (notes, clipboard, calculators, calendar)
 
 final class LocalBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var app: AppDelegate?
@@ -467,6 +621,17 @@ final class LocalBridge: NSObject, WKScriptMessageHandlerWithReply {
             let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             replyHandler(AXIsProcessTrustedWithOptions(opts), nil)
         case "setIgnored": Prefs.ignoredApps = d["list"] as? [String] ?? defaultIgnoredApps; replyHandler(true, nil)
+        case "calStatus": replyHandler(Cal.status(), nil)
+        case "calRequest": Cal.request { replyHandler($0, nil) }
+        case "calCalendars": replyHandler(Cal.status() == "full" ? Cal.calendars() : nil, nil)
+        case "calEvents":
+            replyHandler(Cal.status() == "full" ? Cal.events(from: d["from"] as? Double ?? 0, to: d["to"] as? Double ?? 0) : [], nil)
+        case "calCreate": replyHandler(Cal.create(d["event"] as? [String: Any] ?? [:]), nil)
+        case "calDelete": replyHandler(Cal.delete(str("id"), start: d["start"] as? Double ?? 0), nil)
+        case "calOpen": Cal.open(str("id"), start: d["start"] as? Double ?? 0); replyHandler(true, nil)
+        case "calSettings":
+            if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { NSWorkspace.shared.open(u) }
+            replyHandler(true, nil)
         case "hide": app.hide(); replyHandler(true, nil)
         default: replyHandler(nil, "unknown \(type)")
         }
@@ -744,7 +909,28 @@ final class SettingsVC: NSViewController {
         borderless.state = Prefs.borderless ? .on : .off
         updateLabels()
 
+        // Which modes appear in the tab bar (at least one stays on).
+        let on = Prefs.enabledModes
+        let boxes: [NSButton] = PanelMode.allCases.enumerated().map { i, m in
+            let b = NSButton(checkboxWithTitle: modeLongTitles[m]!, target: self, action: #selector(toggleMode(_:)))
+            b.tag = i
+            b.state = on.contains(m) ? .on : .off
+            b.widthAnchor.constraint(equalToConstant: 108).isActive = true
+            return b
+        }
+        let modes = NSGridView(views: stride(from: 0, to: boxes.count, by: 2).map { [boxes[$0], boxes[$0 + 1]] })
+        modes.rowSpacing = 5
+        modes.columnSpacing = 6
+        let ai = NSPopUpButton(frame: .zero, pullsDown: false)
+        ai.addItems(withTitles: aiProviders.map(\.name))
+        ai.selectItem(at: aiProviders.firstIndex { $0.id == Prefs.aiProvider.id } ?? 0)
+        ai.target = self
+        ai.action = #selector(aiProvider(_:))
+        ai.controlSize = .small
+
         let grid = NSGridView(views: [
+            [label("Modes"), modes],
+            [label("AI chat"), ai],
             [label("Side"), side],
             [label("Width"), NSStackView(views: [w, widthValue])],
             [label("Height"), NSStackView(views: [h, heightValue])],
@@ -760,6 +946,8 @@ final class SettingsVC: NSViewController {
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 0).width = 74
         for r in 0..<grid.numberOfRows { grid.row(at: r).yPlacement = .center }
+        grid.row(at: 0).yPlacement = .top
+        grid.row(at: 1).bottomPadding = 6
 
         let title = NSTextField(labelWithString: "Panel")
         title.font = .boldSystemFont(ofSize: 13)
@@ -798,6 +986,14 @@ final class SettingsVC: NSViewController {
     @objc func barPos(_ s: NSSegmentedControl) { Prefs.barSide = s.selectedSegment == 1; app?.applyChrome() }
     @objc func barHover(_ b: NSButton) { Prefs.barHover = b.state == .on; app?.applyChrome() }
     @objc func borderless(_ b: NSButton) { Prefs.borderless = b.state == .on; app?.applyChrome() }
+    @objc func toggleMode(_ b: NSButton) {
+        let m = PanelMode.allCases[b.tag]
+        if app?.setMode(m, enabled: b.state == .on) != true { b.state = .on; NSSound.beep() } // the last mode can't be turned off
+    }
+    @objc func aiProvider(_ p: NSPopUpButton) {
+        let i = p.indexOfSelectedItem
+        if aiProviders.indices.contains(i) { app?.setAIProvider(aiProviders[i]) }
+    }
 }
 
 // MARK: - App
@@ -818,7 +1014,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var innerBorder: BorderView!
     var handle: ResizeHandle!
     var webView: WKWebView!      // Telegram
-    var localView: WKWebView!    // Notes + Clipboard
+    var localView: WKWebView!    // Notes, Clipboard, Calculators, Calendar
+    var aiView: WKWebView?       // AI chat (created when first needed)
     let bridge = LocalBridge()
     var statusItem: NSStatusItem!
     let hotKeys = HotKeys()
@@ -844,7 +1041,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var pendingClips: [[String: Any]] = []
     var localIsReady = false
 
-    var activeWebView: WKWebView { Prefs.mode == .telegram ? webView : localView }
+    var activeWebView: WKWebView {
+        switch Prefs.mode {
+        case .telegram: return webView
+        case .ai: return ensureAIView()
+        default: return localView
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -855,7 +1058,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             guard let m = hotkeyIDs.first(where: { $0.value == id })?.key else { return }
             self?.hotkeyPressed(m)
         }
-        for m in PanelMode.allCases { hotKeys.register(id: hotkeyIDs[m]!, hotkeyPresets[m]![Prefs.hotkeyIndex(m)]) }
+        registerHotkeys()
+        if Prefs.enabledModes.contains(.ai) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                guard let self = self, Prefs.enabledModes.contains(.ai) else { return }
+                self.ensureAIView()
+            }
+        }
 
         let t = Timer(timeInterval: 1.0 / 40.0, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
@@ -868,15 +1077,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         nc.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in self?.menuTracking = true }
         nc.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in self?.menuTracking = false }
+        nc.addObserver(forName: .EKEventStoreChanged, object: Cal.store, queue: .main) { [weak self] _ in
+            self?.callLocal("SP.calChanged", "")
+        }
 
         let un = UNUserNotificationCenter.current()
         un.delegate = self
         un.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
 
+        // Developer aid: BESIDE_SNAPSHOT_DIR=/some/dir renders the settings popover and the tab bar to PNGs there, then exits
+        // (without saving anything), so the native UI can be checked without screenshotting the screen.
+        if let dir = ProcessInfo.processInfo.environment["BESIDE_SNAPSHOT_DIR"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self.snapshotUI(to: dir) }
+            return
+        }
+
         if !UserDefaults.standard.bool(forKey: "launchedBefore") {
             UserDefaults.standard.set(true, forKey: "launchedBefore")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.show(mode: .sticky) }
         }
+    }
+
+    func snapshotUI(to dir: String) {
+        func save(_ v: NSView, _ name: String) {
+            v.layoutSubtreeIfNeeded()
+            guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+        }
+        let vc = SettingsVC(app: self)
+        let sv = vc.view
+        sv.frame = NSRect(origin: .zero, size: vc.preferredContentSize)
+        let w = NSWindow(contentRect: sv.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        w.contentView = sv
+        sv.wantsLayer = true
+        sv.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        save(sv, "settings.png")
+        panel.setFrame(NSRect(x: 0, y: 0, width: Prefs.width, height: 720), display: true)
+        layoutContents()
+        save(toolbar, "tabbar.png")
+        exit(0)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -922,11 +1162,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         barBackdrop.state = .active
         barBackdrop.maskImage = roundedMask(radius: 12)
         toolbar.addSubview(barBackdrop)
-        tabs = TabBar(titles: PanelMode.allCases.map { modeTitles[$0]! }, icons: modeIcons)
-        tabs.onSelect = { [weak self] i in self?.setPanelMode(PanelMode.allCases[i]) }
+        tabs = makeTabs()
         toolbar.addSubview(tabs)
         pinBtn = iconButton("pin", #selector(togglePin), tip: "Keep open")
-        gearBtn = iconButton("slider.horizontal.3", #selector(openSettings), tip: "Panel size & side")
+        gearBtn = iconButton("slider.horizontal.3", #selector(openSettings), tip: "Settings: modes, size & side  ⌘,")
         toolbar.addSubview(pinBtn)
         toolbar.addSubview(gearBtn)
 
@@ -993,6 +1232,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         applyMode()
     }
 
+    func makeTabs() -> TabBar {
+        let on = Prefs.enabledModes
+        let t = TabBar(titles: on.map { modeTitles[$0]! }, icons: on.map { modeIcons[$0]! })
+        t.onSelect = { [weak self] i in
+            let on = Prefs.enabledModes
+            if on.indices.contains(i) { self?.setPanelMode(on[i]) }
+        }
+        t.selected = on.firstIndex(of: Prefs.mode) ?? 0
+        return t
+    }
+
+    func rebuildTabs() {
+        tabs.removeFromSuperview()
+        tabs = makeTabs()
+        toolbar.addSubview(tabs)
+        layoutContents()
+    }
+
+    /// Creates the AI chat web view the first time it's needed (keeps memory down when the mode is unused).
+    @discardableResult
+    func ensureAIView() -> WKWebView {
+        if let v = aiView { return v }
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = .default()
+        cfg.preferences.javaScriptCanOpenWindowsAutomatically = true
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        if #available(macOS 14.0, *) { cfg.preferences.inactiveSchedulingPolicy = .none } // keep answers streaming while hidden
+        let v = WKWebView(frame: content.bounds, configuration: cfg)
+        v.autoresizingMask = [.width, .height]
+        v.customUserAgent = safariUA
+        v.navigationDelegate = self
+        v.uiDelegate = self
+        v.pageZoom = Prefs.zoom(.ai)
+        v.isHidden = Prefs.mode != .ai
+        if #available(macOS 13.3, *) { v.isInspectable = true }
+        content.addSubview(v, positioned: .below, relativeTo: innerBorder)
+        v.load(URLRequest(url: Prefs.aiProvider.url))
+        aiView = v
+        return v
+    }
+
+    func registerHotkeys() {
+        let on = Prefs.enabledModes
+        for m in PanelMode.allCases {
+            hotKeys.register(id: hotkeyIDs[m]!, on.contains(m) ? hotkeyPresets[m]![Prefs.hotkeyIndex(m)] : hk("Off", 0, 0))
+        }
+    }
+
+    /// Turns a mode on or off. Returns false when asked to turn off the last mode that's on.
+    @discardableResult
+    func setMode(_ m: PanelMode, enabled: Bool) -> Bool {
+        var on = Prefs.enabledModes
+        if enabled {
+            if !on.contains(m) { on.append(m) }
+        } else {
+            guard on.count > 1 || !on.contains(m) else { return false }
+            on.removeAll { $0 == m }
+        }
+        Prefs.enabledModes = PanelMode.allCases.filter { on.contains($0) }
+        Prefs.mode = Prefs.mode // store the fallback if the current mode was just turned off
+        if m == .ai && !enabled { aiView?.removeFromSuperview(); aiView = nil }
+        registerHotkeys()
+        rebuildTabs()
+        rebuildMenu()
+        applyMode()
+        return true
+    }
+
+    func setAIProvider(_ p: AIProvider) {
+        guard p.id != Prefs.aiProvider.id else { return }
+        Prefs.aiProvider = p
+        aiView?.load(URLRequest(url: p.url))
+        rebuildMenu()
+    }
+
     func iconButton(_ name: String, _ action: Selector, tip: String) -> NSButton {
         let b = FirstMouseButton(image: symbol(name), target: self, action: action)
         b.isBordered = false
@@ -1034,7 +1348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let tb = toolbar.bounds
         tabs.vertical = side
         if side {
-            let tabH = CGFloat(PanelMode.allCases.count) * 38 + 6
+            let tabH = CGFloat(Prefs.enabledModes.count) * 38 + 6
             tabs.frame = NSRect(x: 6, y: tb.height - 10 - tabH, width: tb.width - 12, height: tabH)
             gearBtn.frame = NSRect(x: (tb.width - 26) / 2, y: 10, width: 26, height: 26)
             pinBtn.frame = NSRect(x: (tb.width - 26) / 2, y: 40, width: 26, height: 26)
@@ -1070,14 +1384,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func rebuildMenu() {
         let m = NSMenu()
-        for (idx, mode) in PanelMode.allCases.enumerated() {
+        let on = Prefs.enabledModes
+        for (idx, mode) in PanelMode.allCases.enumerated() where on.contains(mode) {
             let p = hotkeyPresets[mode]![Prefs.hotkeyIndex(mode)]
-            let i = item("Show \(modeTitles[mode]!)" + (p.mods != 0 ? "   \(p.name)" : ""), #selector(menuShowMode(_:)))
+            let i = item("Show \(modeLongTitles[mode]!)" + (p.mods != 0 ? "   \(p.name)" : ""), #selector(menuShowMode(_:)))
             i.tag = idx
             m.addItem(i)
         }
         m.addItem(.separator())
-        m.addItem(item("Panel size & side…", #selector(menuSettings)))
+        m.addItem(item("Settings…", #selector(menuSettings)))
+        let modesMenu = NSMenu()
+        for (idx, mode) in PanelMode.allCases.enumerated() {
+            let i = item(modeLongTitles[mode]!, #selector(toggleModeMenu(_:)))
+            i.tag = idx
+            i.state = on.contains(mode) ? .on : .off
+            modesMenu.addItem(i)
+        }
+        let modesItem = item("Modes", nil); modesItem.submenu = modesMenu; m.addItem(modesItem)
+        if on.contains(.ai) {
+            let aiMenu = NSMenu()
+            for (idx, p) in aiProviders.enumerated() {
+                let i = item(p.name, #selector(setAIProviderMenu(_:)))
+                i.tag = idx
+                i.state = p.id == Prefs.aiProvider.id ? .on : .off
+                aiMenu.addItem(i)
+            }
+            let aiItem = item("AI chat service", nil); aiItem.submenu = aiMenu; m.addItem(aiItem)
+        }
         let hover = item("Open when pointer hits the screen edge", #selector(toggleHover))
         hover.state = Prefs.hoverEnabled ? .on : .off
         m.addItem(hover)
@@ -1091,9 +1424,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let edgeItem = item("Side", nil); edgeItem.submenu = edgeMenu; m.addItem(edgeItem)
 
         let hkMenu = NSMenu()
-        for (mi, mode) in PanelMode.allCases.enumerated() {
-            if mi > 0 { hkMenu.addItem(.separator()) }
-            let header = NSMenuItem(title: modeTitles[mode]!, action: nil, keyEquivalent: "")
+        for (mi, mode) in PanelMode.allCases.enumerated() where on.contains(mode) {
+            if hkMenu.numberOfItems > 0 { hkMenu.addItem(.separator()) }
+            let header = NSMenuItem(title: modeLongTitles[mode]!, action: nil, keyEquivalent: "")
             header.isEnabled = false
             hkMenu.addItem(header)
             for (idx, p) in hotkeyPresets[mode]!.enumerated() {
@@ -1106,7 +1439,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let hkItem = item("Hotkeys", nil); hkItem.submenu = hkMenu; m.addItem(hkItem)
 
         m.addItem(.separator())
-        m.addItem(item("Reload Telegram", #selector(reloadTelegram)))
+        if on.contains(.telegram) { m.addItem(item("Reload Telegram", #selector(reloadTelegram))) }
+        if on.contains(.ai) { m.addItem(item("Reload AI chat", #selector(reloadAI))) }
         m.addItem(item("Show data folder", #selector(showDataFolder)))
         if #available(macOS 13.0, *) {
             let login = item("Open at login", #selector(toggleLogin))
@@ -1122,11 +1456,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func applyMode() {
         let m = Prefs.mode
+        if m == .ai { ensureAIView() }
         webView.isHidden = m != .telegram
-        localView.isHidden = m == .telegram
-        tabs.selected = PanelMode.allCases.firstIndex(of: m) ?? 0
-        content.layer?.backgroundColor = m == .telegram ? NSColor.windowBackgroundColor.cgColor : NSColor.clear.cgColor
-        if m != .telegram { callLocal("SP.setMode", jsonString(m.rawValue)) }
+        aiView?.isHidden = m != .ai
+        localView.isHidden = !m.isLocal
+        tabs.selected = Prefs.enabledModes.firstIndex(of: m) ?? 0
+        content.layer?.backgroundColor = m.isLocal ? NSColor.clear.cgColor : NSColor.windowBackgroundColor.cgColor
+        if m.isLocal { callLocal("SP.setMode", jsonString(m.rawValue)) }
         if visible { focusActive() }
     }
 
@@ -1138,7 +1474,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func focusActive() {
         panel.makeFirstResponder(activeWebView)
-        if Prefs.mode != .telegram { callLocal("SP.onShow", "") }
+        if Prefs.mode.isLocal { callLocal("SP.onShow", "") }
     }
 
 
@@ -1163,7 +1499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         localIsReady = true
         let clips = pendingClips
         pendingClips = []
-        return ["mode": Prefs.mode == .telegram ? "notes" : Prefs.mode.rawValue, "clips": clips,
+        return ["mode": Prefs.mode.isLocal ? Prefs.mode.rawValue : "notes", "clips": clips,
                 "ax": AXIsProcessTrusted(), "ignored": Prefs.ignoredApps]
     }
 
@@ -1431,10 +1767,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         case "x": sel = #selector(NSText.cut(_:))
         case "a": sel = #selector(NSResponder.selectAll(_:))
         case "z": sel = shift ? Selector(("redo:")) : Selector(("undo:"))
-        case "1": setPanelMode(.telegram); return true
-        case "2": setPanelMode(.notes); return true
-        case "3": setPanelMode(.clips); return true
-        case "4": setPanelMode(.calc); return true
+        case "1", "2", "3", "4", "5", "6", "7", "8", "9": // ⌘n picks the nth mode that's turned on
+            let on = Prefs.enabledModes, i = (Int(ch) ?? 1) - 1
+            if on.indices.contains(i) { setPanelMode(on[i]) }
+            return true
         case "r": activeWebView.reload(); return true
         case "w": hide(); return true
         case "q": NSApp.terminate(nil); return true
@@ -1484,6 +1820,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         rebuildMenu()
     }
     @objc func reloadTelegram() { webView.load(URLRequest(url: telegramURL)) }
+    @objc func reloadAI() { ensureAIView().load(URLRequest(url: Prefs.aiProvider.url)) }
+    @objc func toggleModeMenu(_ sender: NSMenuItem) {
+        let m = PanelMode.allCases[sender.tag]
+        if !setMode(m, enabled: !Prefs.enabledModes.contains(m)) { NSSound.beep() }
+    }
+    @objc func setAIProviderMenu(_ sender: NSMenuItem) {
+        if aiProviders.indices.contains(sender.tag) { setAIProvider(aiProviders[sender.tag]) }
+    }
     @objc func showDataFolder() { NSWorkspace.shared.activateFileViewerSelecting([Store.dir]) }
     @objc func toggleLogin() {
         if #available(macOS 13.0, *) {
@@ -1636,7 +1980,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let u = navigationAction.request.url, ["http", "https", "mailto", "tel"].contains(u.scheme ?? "") {
-            NSWorkspace.shared.open(u)
+            // AI chat: sign-in pop-ups (Google, Apple, Microsoft…) and the service's own pages stay in the panel.
+            if webView === aiView, let host = u.host, hostMatches(host, Prefs.aiProvider.hosts + authHosts) {
+                webView.load(navigationAction.request)
+            } else {
+                NSWorkspace.shared.open(u)
+            }
         }
         return nil
     }
@@ -1717,6 +2066,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 NSWorkspace.shared.open(u)
                 decisionHandler(.cancel); return
             }
+            if webView === aiView, navigationAction.navigationType == .linkActivated,
+               ["http", "https"].contains(scheme), let host = u.host, !hostMatches(host, Prefs.aiProvider.hosts + authHosts) {
+                NSWorkspace.shared.open(u) // links in answers open in the browser
+                decisionHandler(.cancel); return
+            }
         }
         decisionHandler(.allow)
     }
@@ -1740,6 +2094,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if webView === localView { localIsReady = false; localView.load(URLRequest(url: localURL)) }
+        else if webView === aiView { webView.load(URLRequest(url: Prefs.aiProvider.url)) }
         else { webView.load(URLRequest(url: telegramURL)) }
     }
 

@@ -14,6 +14,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const SELF = 'com.beaburgonio.beside';
+const LOCAL_APPS = ['notes', 'clips', 'calc', 'calendar']; // modes drawn by this web app
 
 const ICON = {
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -1584,16 +1585,18 @@ function render() {
   applyTheme();
   document.body.classList.toggle('calc', S.ui.app === 'calc');
   document.body.classList.toggle('clips', S.ui.app === 'clips');
+  document.body.classList.toggle('cal', S.ui.app === 'calendar');
   if (S.ui.app !== 'notes') document.body.classList.remove('focus');
   if (S.ui.app === 'clips') renderClips();
   else if (S.ui.app === 'calc') window.CALC.render();
+  else if (S.ui.app === 'calendar') window.CAL.render();
   else renderNotes();
 }
 
 window.SP = {
   setMode(m) {
     if (!S) { window.__pendingMode = m; return; }
-    const app = m === 'clips' || m === 'calc' ? m : 'notes';
+    const app = LOCAL_APPS.includes(m) ? m : 'notes';
     if (S.ui.app === app) return;
     if (app !== 'notes' && S.ui.view === 'focus') leaveFocus();
     S.ui.app = app;
@@ -1604,6 +1607,7 @@ window.SP = {
   onShow() {
     if (!S) return;
     if (S.ui.app === 'calc') { window.CALC.onShow(); return; }
+    if (S.ui.app === 'calendar') { window.CAL.onShow(); return; }
     if (S.ui.app === 'clips') {
       cSel = 0; cMulti.clear();
       renderClipList();
@@ -1611,6 +1615,8 @@ window.SP = {
     } else if (S.ui.view === 'focus' && ED) ED.ta.focus();
   },
   onClip(item) { if (C && S) onClip(item); },
+  /** The native side says the macOS calendars changed. */
+  calChanged() { if (window.CAL) window.CAL.changed(); },
   /** Called by the native side when the panel hides or the app quits, so nothing waits in a debounce. */
   flush() {
     if (!S) return;
@@ -1618,6 +1624,7 @@ window.SP = {
     native({ type: 'save', name: 'notes', data: JSON.stringify(S) });
     if (C) native({ type: 'save', name: 'clips', data: JSON.stringify(C) });
     if (window.CALC) window.CALC.flush();
+    if (window.CAL) window.CAL.flush();
   },
 };
 
@@ -1631,6 +1638,7 @@ function onDocClick(e) {
   const tm = t.closest('.timer[data-tk]');
   if (tm) { timerClick(tm.dataset.tk, e.altKey); return; }
   if (S.ui.app === 'calc') { window.CALC.click(e); return; }
+  if (S.ui.app === 'calendar') { window.CAL.click(e); return; }
 
   if (S.ui.app === 'clips') {
     const fc = t.closest('[data-cfilter]');
@@ -1668,6 +1676,7 @@ function onDocClick(e) {
 function onDocKey(e) {
   if (sheetOpen) return;
   if (S.ui.app === 'calc') { window.CALC.key(e); return; }
+  if (S.ui.app === 'calendar') { window.CAL.key(e); return; }
   if (S.ui.app === 'clips') { clipKey(e); return; }
   const k = e.key.toLowerCase();
   if (e.key === 'Escape') {
@@ -1804,9 +1813,10 @@ async function boot() {
 
   bindShell();
   if (window.CALC) await window.CALC.load();
+  if (window.CAL) await window.CAL.load();
   const info = (await native({ type: 'ready' })) || {};
   const want = window.__pendingMode || info.mode;
-  S.ui.app = want === 'clips' || want === 'calc' ? want : 'notes';
+  S.ui.app = LOCAL_APPS.includes(want) ? want : 'notes';
   AX = !!info.ax;
   IGNORED = Array.isArray(info.ignored) ? info.ignored : [];
   (info.clips || []).forEach((c) => onClip(c));

@@ -7,6 +7,40 @@ let a = CommandLine.arguments
 let webDir = URL(fileURLWithPath: a[1]), mode = a[2], stateDir = URL(fileURLWithPath: a[3]), out = a[4]
 let W = CGFloat(Double(a[5])!), H = CGFloat(Double(a[6])!), dark = a[7] == "1", js = a.count > 8 ? a[8] : ""
 
+// Made-up calendar data for screenshots (times relative to today).
+let demoCalendars: [[String: Any]] = [
+    ["id": "work", "title": "Work", "color": "#1b6ef3", "source": "iCloud", "editable": true],
+    ["id": "duty", "title": "Duty", "color": "#e0483e", "source": "iCloud", "editable": true],
+    ["id": "home", "title": "Personal", "color": "#2fb14d", "source": "Google", "editable": true],
+    ["id": "ph", "title": "Holidays in the Philippines", "color": "#8e8e93", "source": "Google", "editable": false],
+]
+func demoEvents() -> [[String: Any]] {
+    let cal = Calendar.current, today = cal.startOfDay(for: Date())
+    func at(_ day: Int, _ h: Double) -> Double { (today.addingTimeInterval(Double(day) * 86400 + h * 3600)).timeIntervalSince1970 * 1000 }
+    func ev(_ id: String, _ c: String, _ title: String, _ day: Int, _ s: Double, _ e: Double, loc: String = "", url: String = "", allDay: Bool = false, rec: Bool = false) -> [String: Any] {
+        let color = demoCalendars.first { $0["id"] as? String == c }?["color"] as? String ?? "#888"
+        let calTitle = demoCalendars.first { $0["id"] as? String == c }?["title"] as? String ?? ""
+        return ["id": id, "cal": c, "calTitle": calTitle, "color": color, "title": title, "allDay": allDay,
+                "start": allDay ? at(day, 0) : at(day, s), "end": allDay ? at(day, 23.99) : at(day, e), "location": loc, "notes": "",
+                "url": url, "recurring": rec, "editable": c != "ph", "canceled": false]
+    }
+    let nowH = Double(cal.component(.hour, from: Date())) + Double(cal.component(.minute, from: Date())) / 60
+    return [
+        ev("1", "duty", "Ward duty", 0, 0, 0, allDay: true),
+        ev("2", "work", "Morning endorsement", 0, 7, 7.5, loc: "Ward 1 nurses' station", rec: true),
+        ev("3", "work", "Grand rounds", 0, max(nowH - 0.5, 8), max(nowH + 0.75, 9.5), loc: "Science Hall"),
+        ev("4", "work", "Journal club", 0, max(nowH + 2, 13), max(nowH + 3, 14), url: "https://meet.google.com/abc-defg-hij"),
+        ev("5", "home", "Dinner with batchmates", 0, 19, 21, loc: "Malate"),
+        ev("6", "work", "OPD clinic", 1, 13, 17, loc: "Medicine OPD"),
+        ev("7", "home", "Gym", 1, 18.5, 19.5, rec: true),
+        ev("8", "work", "Hema conference", 2, 14, 15, url: "https://us02web.zoom.us/j/123456789"),
+        ev("9", "duty", "Overnight duty", 3, 17, 31),
+        ev("10", "ph", "Rizal Day", max(30 - cal.component(.day, from: Date()), 5), 0, 0, allDay: true),
+        ev("11", "home", "Batch lunch", 6, 12, 14, loc: "Ermita"),
+        ev("12", "work", "Morbidity & mortality conference", 9, 13, 15, loc: "Science Hall"),
+    ]
+}
+
 final class Harness: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let url = task.request.url!
@@ -24,6 +58,9 @@ final class Harness: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithRep
         case "load": replyHandler(try? String(contentsOf: stateDir.appendingPathComponent("\(d["name"] as? String ?? "notes").json"), encoding: .utf8), nil)
         case "ready": replyHandler(["mode": mode, "clips": [], "ax": false, "ignored": []], nil)
         case "rates": replyHandler("{\"rates\":{\"USD\":1,\"PHP\":58.6,\"EUR\":0.92}}", nil)
+        case "calStatus": replyHandler("full", nil)
+        case "calCalendars": replyHandler(["calendars": demoCalendars, "defaultId": "work"], nil)
+        case "calEvents": replyHandler(demoEvents(), nil)
         default: replyHandler(nil, nil)
         }
     }
