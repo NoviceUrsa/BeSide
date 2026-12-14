@@ -107,7 +107,8 @@ Your events and a to-do planner side by side.
 - **To-dos** have notes, a checklist, tags, a start date, a **deadline** (shown as days left) and a **reminder** that arrives as a time-sensitive Mac notification. Completed items stay for a moment so you can undo, then move to the Logbook.
 - **Type naturally:** `Call lab tomorrow 3pm #ward` sets the date, a 3 PM reminder and a tag; `Submit CF2 by friday` sets a deadline; `read NEJM someday` and `renew license tonight` file themselves.
 - The **+** button adds a to-do to the current list (⌥-click for a project, heading or area). **Quick Find** (⌘F) searches lists, projects, tags and to-dos.
-- Keys: ⌘N new, ⌘K complete, ⌘T today, ⌘E this evening, ⌘O someday, ⌘⌫ delete, ⌘↑/↓ reorder, ↑/↓ select, ↵ open, 1–6 switch lists, ⇧⌘M Quick Move, ⇧⌘R repeat, ⌘A select all.
+- **Keyboard navigation:** ↑/↓ move through everything in a list — events, to-dos, and the lists, projects and tags on the home screen (⌥↑/↓ or Home/End jump to the first or last; ↓ from Quick Find or the new-event field goes into the list, ↑ from the top goes back). ↵ opens a to-do, opens a list, or shows an event's actions. ⇧↑/↓ selects several to-dos; Space completes them. In Upcoming, ←/→ change the day, ⇧←/→ the week, Page Up/Down the month, T goes to today. Every menu works with ↑/↓, ↵, Esc, or the first letter of an item. Press **?** for the full list.
+- Keys: ⌘N new, ⌘K complete, ⌘T today, ⌘E this evening, ⌘O someday, ⌘S when, ⇧⌘D deadline, ⇧⌘T tags, ⌘D duplicate, ⌘⌫ delete, ⌘↑/↓ reorder, 1–6 switch lists, ⇧⌘M Quick Move, ⇧⌘R repeat, ⌘A select all.
 - **Repeating to-dos:** `Pay rent monthly`, `Rounds every weekday 7am`, `Water plants every 3 days after completion`. Completing one schedules the next; Upcoming shows the coming repeats.
 - **Drag and drop:** reorder; drop on a day in Upcoming to reschedule; on a list in the top bar, a project, area or tag to move it; on This Evening; or into the second pane. Drag a heading to move it with its to-dos; archive a heading to send its to-dos to the Logbook.
 - **Magic Plus:** click for a new to-do, or drag it to where the to-do should go (a row, a heading, a day, a list); in a project, drop it on the left edge for a new heading.
@@ -238,6 +239,9 @@ defaults delete com.beaburgonio.beside
 | ⇧⌘L / ⇧⌘R / ⇧⌘A / ⇧⌘P | Notes: lock / read-only / archive / print or PDF |
 | ⌥1 – ⌥9 | Quick-paste a clipboard item, or open a Notes slot (⌘1–9 when modes switch with ⌥) |
 | ⌘N / ⌘K / ⌘F | Calendar: new to-do / complete / Quick Find (or just start typing) |
+| ↑ ↓ / ⇧↑ ⇧↓ / ↵ / Space | Calendar: move through events, to-dos and lists / select several / open / complete. Press ? for all shortcuts |
+| ⌘S / ⇧⌘D / ⇧⌘T / ⌘D | Calendar: when / deadline / tags / duplicate |
+| ← → / ⇧← ⇧→ / Page Up, Down / T | Upcoming: day / week / month / today |
 | ⇧⌘M / ⇧⌘R | Calendar: Quick Move / repeat |
 | ⌃⌥R / ⌃⌥F | Open the panel in Med References / Files |
 | ⇧⌘↵ | Copy a calculator result with its breakdown |

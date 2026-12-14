@@ -269,6 +269,8 @@ let VIEW = null, SEL = null; // Upcoming: first of the shown month, selected day
 let RL = [];                 // events in the current render, by data-ev index
 let EXP = null;              // id of the expanded (editing) to-do
 let CUR = null;              // id of the selected to-do (keyboard)
+let NAV = null;              // keyboard cursor on something that isn't a to-do: 'ev:<id>@<start>' | 'v:<view>'
+let ANCHOR = null;           // where a ⇧-arrow selection started
 let FIND = '';               // Quick Find text
 let FINDING = false;         // Quick Find field shown outside the home screen
 let TAGF = null;             // tag filter in the current list
@@ -566,11 +568,83 @@ function renderMain() {
   if (keep) main.scrollTop = keep;
   const open = K.todos.filter((t) => !t.done && listOf(t, todayKey()) === 'today').length;
   foot.innerHTML = `<span>${open ? `${open} to-do${open > 1 ? 's' : ''} today` : 'Today is clear'}${STATUS === 'full' ? ` · ${onDay(visibleEvents(), sod(new Date())).length} events` : ''}</span><span class="cal-sp"></span>
-    <span><kbd>⌘N</kbd> new <kbd>⌘K</kbd> done <kbd>⌘F</kbd> find</span>`;
+    <span><kbd>⌘N</kbd> new <kbd>⌘K</kbd> done <kbd>⌘F</kbd> find <kbd>?</kbd> keys</span>`;
   if (EXP) {
     const card = main.querySelector(`.td.exp[data-todo="${EXP}"]`);
     if (card) { autoGrow(card); const ti = card.querySelector('.td-title'); if (ti) { updateTitleHL(ti); if (!ti.value) ti.focus(); } }
   }
+  paintNav();
+}
+
+// ── keyboard cursor over everything in the list: lists on the home screen, events and to-dos ──
+const NAV_SEL = '#main .cl-home .cl-row[data-view], #main .cl-tags [data-view], #main [data-ev], #main .td[data-todo]:not(.ghost):not(.exp), #main .td.exp[data-todo]';
+function navItems() { return [...document.querySelectorAll(NAV_SEL)]; }
+function navKeyOf(el) {
+  if (el.dataset.todo) return 'td:' + el.dataset.todo;
+  if (el.dataset.ev != null) { const e = RL[+el.dataset.ev]; return e ? `ev:${e.id}@${e.start}` : ''; }
+  if (el.dataset.view) return 'v:' + el.dataset.view;
+  return '';
+}
+const navCur = () => (CUR ? 'td:' + CUR : NAV);
+function setNav(k) { if (k && k.startsWith('td:')) { CUR = k.slice(3); NAV = null; } else { CUR = null; NAV = k; } }
+function navEl(k = navCur()) { return k ? navItems().find((el) => navKeyOf(el) === k) || null : null; }
+function paintNav() {
+  document.querySelectorAll('#main .kb-cur').forEach((x) => x.classList.remove('kb-cur'));
+  if (NAV) { const el = navEl(NAV); if (el) el.classList.add('kb-cur'); }
+}
+/** Move the cursor (↑/↓); with extend (⇧) the to-dos between the start and the cursor are selected. */
+function navMove(dir, { extend = false, edge = false } = {}) {
+  const els = navItems();
+  if (!els.length) return false;
+  const keys = els.map(navKeyOf);
+  const i = keys.indexOf(navCur());
+  if (dir < 0 && i === 0 && !edge && !extend) { // above the first item: back to the search or new-event field
+    const f = $('#clfind') || $('#calq');
+    if (f) { setNav(null); renderMain(); f.focus(); return true; }
+  }
+  const j = edge ? (dir < 0 ? 0 : els.length - 1) : i < 0 ? (dir > 0 ? 0 : els.length - 1) : Math.max(0, Math.min(els.length - 1, i + dir));
+  if (extend) {
+    if (!ANCHOR || !keys.includes(ANCHOR)) ANCHOR = i >= 0 ? keys[i] : keys[j];
+    const a = keys.indexOf(ANCHOR), lo = Math.min(a, j), hi = Math.max(a, j);
+    SELS.clear();
+    keys.slice(lo, hi + 1).filter((k) => k.startsWith('td:')).forEach((k) => SELS.add(k.slice(3)));
+  } else { ANCHOR = null; if (SELS.size) SELS.clear(); }
+  if (EXP && keys[j] !== 'td:' + EXP) collapse();
+  setNav(keys[j]);
+  renderMain();
+  const el = navEl(); if (el) el.scrollIntoView({ block: 'nearest' });
+  return true;
+}
+/** Enter on the item under the cursor. */
+function navOpen() {
+  const k = navCur();
+  if (!k) return false;
+  if (k.startsWith('td:')) { EXP = CUR; renderMain(); return true; }
+  const el = navEl(k);
+  if (k.startsWith('v:')) { go(k.slice(2)); const first = navItems()[0]; if (first && K.view !== 'home') { setNav(navKeyOf(first)); renderMain(); } return true; }
+  if (k.startsWith('ev:') && el) { const e = RL[+el.dataset.ev]; if (e) eventMenu(e, el); return true; }
+  return false;
+}
+
+function shortcutsHelp() {
+  if (document.querySelector('.overlay.kb-help')) return;
+  const rows = [
+    ['Move', '↑ ↓', 'First / last', '⌥↑ ⌥↓'], ['Select several', '⇧↑ ⇧↓', 'Select all', '⌘A'],
+    ['Open / edit', 'Return', 'Close', 'Esc'], ['Complete', 'Space or ⌘K', 'Delete', '⌘⌫'],
+    ['New to-do', '⌘N', 'Move up / down', '⌘↑ ⌘↓'], ['When…', '⌘S', 'Deadline…', '⇧⌘D'],
+    ['Tags…', '⇧⌘T', 'Repeat…', '⇧⌘R'], ['Move to list…', '⇧⌘M', 'Duplicate', '⌘D'],
+    ['Today / Evening', '⌘T / ⌘E', 'Someday', '⌘O'], ['Lists', '1 – 6', 'Quick Find', '⌘F or type'],
+    ['Upcoming: day', '← →', 'week', '⇧← ⇧→'], ['Upcoming: month', 'Page Up / Down', 'today', 'T'],
+    ['Menus', '↑ ↓, Return, Esc', 'This list', '?'],
+  ];
+  const ov = document.createElement('div');
+  ov.className = 'overlay kb-help';
+  ov.innerHTML = `<div class="sheet"><div class="sh-h">Keyboard shortcuts</div><div class="kbh">${rows.map(([a, ka, b, kb]) => `<span>${esc(a)}</span><kbd>${esc(ka)}</kbd><span>${esc(b)}</span><kbd>${esc(kb)}</kbd>`).join('')}</div><div class="sheet-b"><span class="hint">Press any key to close</span><button class="btn primary">Done</button></div></div>`;
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { e.preventDefault(); e.stopPropagation(); close(); };
+  ov.addEventListener('click', close);
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(ov);
 }
 
 function tagChips(list) {
@@ -1273,7 +1347,7 @@ function eventMenu(e, anchor) {
 // ───────────────────────── navigation & actions ─────────────────────────
 function go(view) {
   collapse();
-  K.view = view; FIND = ''; FINDING = false; TAGF = null; CUR = null;
+  K.view = view; FIND = ''; FINDING = false; TAGF = null; CUR = null; NAV = null; ANCHOR = null;
   if (view === 'upcoming' && SEL < sod(new Date())) { SEL = sod(new Date()); VIEW = new Date(SEL.getFullYear(), SEL.getMonth(), 1); }
   save();
   render();
@@ -1301,6 +1375,7 @@ function visibleTodoIds() { return [...document.querySelectorAll('#main .td[data
 
 function click(e) {
   const t = e.target;
+  if (NAV) { NAV = null; paintNav(); } // the mouse takes over from the keyboard cursor
   if (EXP && !t.closest('.td.exp') && !t.closest('#menu') && !t.closest('.overlay')) { collapse(); renderMain(); if (!t.closest('[data-cl],[data-view],[data-todo],[data-day]')) return; }
   const vw = t.closest('[data-view]');
   if (vw) { go(vw.dataset.view); return; }
@@ -1580,11 +1655,13 @@ function key(e) {
   const tgt = e.target, tag = tgt && tgt.tagName;
   const typing = tag === 'INPUT' || tag === 'TEXTAREA';
   if (tgt && tgt.id === 'calq') {
+    if (e.key === 'ArrowDown' && !tgt.value) { e.preventDefault(); tgt.blur(); navMove(1); return; }
     if (e.key === 'Enter') { e.preventDefault(); addEventFromInput(); }
     else if (e.key === 'Escape') { e.preventDefault(); if (tgt.value) { tgt.value = ''; preview(); } else tgt.blur(); }
     return;
   }
   if (tgt && tgt.id === 'clfind') {
+    if (e.key === 'ArrowDown') { e.preventDefault(); tgt.blur(); setNav(null); navMove(1); return; }
     if (e.key === 'Escape') { e.preventDefault(); FIND = ''; FINDING = false; render(); return; }
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -1604,7 +1681,8 @@ function key(e) {
   if (e.key === 'Escape') {
     if (!$('#menu').hidden) { window.SPX.hideMenu(); return; }
     if (EXP) { e.preventDefault(); collapse(); renderMain(); return; }
-    if (SELS.size) { SELS.clear(); renderMain(); return; }
+    if (SELS.size) { SELS.clear(); ANCHOR = null; renderMain(); return; }
+    if (CUR || NAV) { setNav(null); renderMain(); return; }
     if (TAGF) { TAGF = null; renderMain(); return; }
     if (K.view !== 'home') { go('home'); return; }
     native({ type: 'hide' }); return;
@@ -1619,6 +1697,19 @@ function key(e) {
     if (k === 'k' && SELS.size > 1) { e.preventDefault(); batch('done'); return; }
     if ((e.key === 'Backspace' || e.key === 'Delete') && !typing && SELS.size > 1) { e.preventDefault(); batch('delete'); return; }
     if (k === 'f') { e.preventDefault(); FINDING = true; render(); const q = $('#clfind'); if (q) q.focus(); return; }
+    if (!typing && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !cur && navCur()) { e.preventDefault(); navMove(e.key === 'ArrowUp' ? -1 : 1, { edge: true }); return; }
+    const anchorEl = () => (cur && document.querySelector(`.td[data-todo="${cur.id}"]`)) || { clientX: 80, clientY: 120 };
+    if (cur && k === 's' && !e.shiftKey) { e.preventDefault(); whenMenu(cur, anchorEl()); return; }
+    if (cur && k === 'd' && e.shiftKey) { e.preventDefault(); deadlineMenu(cur, anchorEl()); return; }
+    if (cur && k === 't' && e.shiftKey) { e.preventDefault(); tagsMenu(cur, anchorEl()); return; }
+    if (cur && k === 'd' && !e.shiftKey && !typing) {
+      e.preventDefault();
+      const c = JSON.parse(JSON.stringify(cur));
+      c.id = uid(); c.done = false; delete c.doneAt; delete c.reminder; c.order = (cur.order ?? 0) + 0.5;
+      if (c.check) c.check = c.check.map((x) => ({ ...x, id: uid(), done: false }));
+      K.todos.push(c); collapse(); setNav('td:' + c.id); save(); renderMain(); toast('Duplicated');
+      return;
+    }
     if (cur && k === 'k') { e.preventDefault(); complete(cur); return; }
     if (cur && k === 't') { e.preventDefault(); cur.when = todayKey(); cur.evening = false; save(); renderMain(); toast('Today'); return; }
     if (cur && k === 'e') { e.preventDefault(); cur.when = todayKey(); cur.evening = true; save(); renderMain(); toast('This Evening'); return; }
@@ -1626,31 +1717,36 @@ function key(e) {
     if (cur && !typing && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); removeTodo(cur); return; }
     if (cur && !typing && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); reorder(cur, e.key === 'ArrowUp' ? -1 : 1); return; }
   }
-  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    const ids = visibleTodoIds();
-    if (!ids.length) return;
-    e.preventDefault();
-    const i = ids.indexOf(CUR);
-    CUR = ids[Math.max(0, Math.min(ids.length - 1, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))];
-    renderMain();
-    const el = document.querySelector(`.td[data-todo="${CUR}"]`); if (el) el.scrollIntoView({ block: 'nearest' });
+  if (typing || e.metaKey || e.ctrlKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { // ↑/↓ move, ⇧ extends the selection, ⌥ jumps to the first / last
+    if (navMove(e.key === 'ArrowUp' ? -1 : 1, { extend: e.shiftKey, edge: e.altKey })) e.preventDefault();
     return;
   }
-  if (e.key === 'Enter' && CUR) { e.preventDefault(); EXP = CUR; renderMain(); return; }
+  if (e.key === 'Home' || e.key === 'End') { if (navMove(e.key === 'Home' ? -1 : 1, { edge: true })) e.preventDefault(); return; }
+  if (e.altKey) return;
+  if (e.key === 'Enter' && navCur()) { e.preventDefault(); navOpen(); return; }
+  if (e.key === ' ' && SELS.size > 1) { e.preventDefault(); batch('done'); return; }
   if (e.key === ' ' && cur) { e.preventDefault(); complete(cur); return; }
+  if (e.key === '?') { e.preventDefault(); shortcutsHelp(); return; }
   if (/^[1-6]$/.test(e.key)) { e.preventDefault(); go(LISTS[+e.key - 1][0]); return; }
   // Type Travel: start typing anywhere to open Quick Find
-  if (e.key.length === 1 && /\S/.test(e.key) && !(K.view === 'upcoming' && /^t$/i.test(e.key))) {
+  if (e.key.length === 1 && /\S/.test(e.key) && e.key !== '?' && !(K.view === 'upcoming' && /^t$/i.test(e.key))) {
     e.preventDefault();
     FINDING = true; FIND = e.key; render();
     const q = $('#clfind'); if (q) { q.focus(); q.selectionStart = q.selectionEnd = q.value.length; }
     return;
   }
   if (K.view === 'upcoming') {
-    if (e.key === 't' || e.key === 'T') { e.preventDefault(); select(new Date()); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); select(addDays(SEL, -1)); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); select(addDays(SEL, 1)); }
+    const step = (d) => { setNav(null); select(d); };
+    if (e.key === 't' || e.key === 'T') { e.preventDefault(); step(new Date()); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); step(addDays(SEL, e.shiftKey ? -7 : -1)); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); step(addDays(SEL, e.shiftKey ? 7 : 1)); }
+    else if (e.key === 'PageUp' || e.key === 'PageDown') {
+      e.preventDefault();
+      const d = new Date(SEL); const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + (e.key === 'PageUp' ? -1 : 1));
+      d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+      step(d);
+    }
   }
 }
 
@@ -1679,6 +1775,13 @@ window.CAL = {
   flush() { collapse(); clearTimeout(saveT); if (K) native({ type: 'save', name: 'cal', data: JSON.stringify(K) }); },
   openTodo(id) { const t = todoById(id); if (!t) return; K.view = viewFor(t); FIND = ''; EXP = id; CUR = id; render(); },
   addFromURL(q) { if (K) addFromURL(q); },
+  /** ⌘A from the panel: select the text when typing, otherwise every to-do in the list. */
+  cmdA() {
+    const a = document.activeElement;
+    if (a && /INPUT|TEXTAREA/.test(a.tagName)) { a.select(); return; }
+    if (!K) return;
+    visibleTodoIds().forEach((id) => SELS.add(id)); renderMain();
+  },
   parseQuick, parseTodo,
 };
 })();

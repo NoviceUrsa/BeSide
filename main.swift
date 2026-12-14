@@ -2099,6 +2099,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         case "c": sel = #selector(NSText.copy(_:))
         case "v": sel = #selector(NSText.paste(_:))
         case "x": sel = #selector(NSText.cut(_:))
+        case "a" where Prefs.mode == .calendar && refOwner == nil && pdfOwner == nil:
+            callLocal("window.CAL.cmdA", ""); return true // selects all to-dos, or the text when typing
         case "a": sel = #selector(NSResponder.selectAll(_:))
         case "z": sel = shift ? Selector(("redo:")) : Selector(("undo:"))
         case "r": activeWebView.reload(); return true

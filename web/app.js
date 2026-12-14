@@ -76,8 +76,50 @@ function showMenu(anchor, items) {
   if (y + mh > innerHeight - 6) y = Math.max(6, r.top - mh - 4);
   m.style.left = x + 'px';
   m.style.top = y + 'px';
+  if (lastInputKeyboard) menuKbMove(1); // opened from the keyboard: start on the first item
 }
 const hideMenu = () => { $('#menu').hidden = true; };
+
+// ── keyboard control of menus: ↑/↓ (or Tab) to move, Enter or Space to choose, Esc to close, ← to close a submenu-less menu ──
+let lastInputKeyboard = false;
+if (typeof document !== 'undefined') { // (app.js is also loaded by the node tests)
+  document.addEventListener('keydown', () => { lastInputKeyboard = true; }, true);
+  document.addEventListener('mousedown', () => { lastInputKeyboard = false; }, true);
+}
+function menuKbMove(dir) {
+  const items = [...$('#menu').querySelectorAll('.mi')];
+  if (!items.length) return;
+  const i = items.findIndex((x) => x.classList.contains('kb'));
+  const j = i < 0 ? (dir > 0 ? 0 : items.length - 1) : (i + dir + items.length) % items.length;
+  items.forEach((x) => x.classList.remove('kb'));
+  items[j].classList.add('kb');
+  items[j].scrollIntoView({ block: 'nearest' });
+}
+/** Handles a key while a menu is open; returns true when the key was used. */
+function menuKey(e) {
+  const m = $('#menu');
+  if (m.hidden) return false;
+  const tgt = e.target;
+  if (tgt && /INPUT|TEXTAREA/.test(tgt.tagName) && !m.contains(tgt) && !['ArrowDown', 'ArrowUp', 'Escape'].includes(e.key)) return false;
+  if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); e.stopPropagation(); menuKbMove(1); return true; }
+  if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) { e.preventDefault(); e.stopPropagation(); menuKbMove(-1); return true; }
+  if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); hideMenu(); return true; }
+  if (e.key === 'Enter' || e.key === ' ') {
+    const cur = m.querySelector('.mi.kb');
+    if (!cur) return false;
+    e.preventDefault(); e.stopPropagation();
+    const it = menuItems[+cur.dataset.mi]; hideMenu(); if (it && it.run) it.run();
+    return true;
+  }
+  if (e.key.length === 1 && /\S/.test(e.key) && !e.metaKey && !e.ctrlKey) { // type a letter to jump to an item starting with it
+    const items = [...m.querySelectorAll('.mi')];
+    const i = items.findIndex((x) => x.classList.contains('kb'));
+    const order = [...items.slice(i + 1), ...items.slice(0, i + 1)];
+    const hit = order.find((x) => x.textContent.replace(/^✓/, '').trim().toLowerCase().startsWith(e.key.toLowerCase()));
+    if (hit) { e.preventDefault(); e.stopPropagation(); items.forEach((x) => x.classList.remove('kb')); hit.classList.add('kb'); hit.scrollIntoView({ block: 'nearest' }); return true; }
+  }
+  return false;
+}
 
 // ── toast ──
 let toastT;
@@ -2168,6 +2210,7 @@ function onDocClick(e) {
 
 function onDocKey(e) {
   if (sheetOpen) return;
+  if (menuKey(e)) return;
   if (MOD(S.ui.app)) { MOD(S.ui.app).key(e); return; }
   if (S.ui.app === 'clips') { clipKey(e); return; }
   const k = e.key.toLowerCase();

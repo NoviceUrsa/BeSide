@@ -86,8 +86,9 @@ final class Harness: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithRep
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            webView.evaluateJavaScript(js.isEmpty ? "0" : js) { _, err in
+            webView.evaluateJavaScript(js.isEmpty ? "0" : js) { res, err in
                 if let err = err { print("js error:", err) }
+                if let r = res as? String { print("js:", r) }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
                     webView.takeSnapshot(with: nil) { img, _ in
                         if let img = img, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {

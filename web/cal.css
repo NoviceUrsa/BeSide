@@ -257,3 +257,13 @@ body.cl-slim .cl-strip, body.cl-slim .cl-title { display: none; }
   .hlm mark.k-evening, .pc.k-evening { background: rgba(94, 92, 230, .26); color: #a9a7ff; }
   .hlm mark.k-someday, .pc.k-someday { background: rgba(196, 154, 70, .26); color: #e0c27e; }
 }
+
+/* keyboard cursor on lists, events and tag chips (to-dos use .td.cur) */
+.cl-row.kb-cur, .chip.kb-cur { background: var(--chip-on); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.cl-ev.kb-cur, .cal-ev.kb-cur { box-shadow: 0 0 0 2px var(--accent); }
+.td.cur { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+/* shortcuts sheet */
+.kb-help .sheet { max-width: 440px; margin-top: 30px; }
+.kbh { display: grid; grid-template-columns: auto auto auto auto; gap: 6px 10px; align-items: center; font-size: 12px; margin: 10px 0 12px; }
+.kbh span { color: var(--dim); }
+.kbh kbd { font: 600 11px var(--mono, ui-monospace, monospace); background: var(--chip); border-radius: 5px; padding: 2px 6px; justify-self: start; white-space: nowrap; }
