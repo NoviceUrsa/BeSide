@@ -13,6 +13,7 @@ import ServiceManagement
 import Vision
 import QuickLookThumbnailing
 import EventKit
+import LocalAuthentication
 
 // MARK: - Config
 
@@ -66,6 +67,19 @@ let aiProviders: [AIProvider] = [
 let authHosts = ["accounts.google.com", "google.com", "gstatic.com", "appleid.apple.com", "apple.com", "login.live.com",
                  "microsoftonline.com", "auth0.com", "auth.openai.com", "challenges.cloudflare.com", "cloudflare.com", "stripe.com"]
 func hostMatches(_ host: String, _ list: [String]) -> Bool { list.contains { host == $0 || host.hasSuffix("." + $0) } }
+
+/// Which modifier, held with 1–9, switches modes.
+struct ModeKey { let id: String; let title: String; let flags: NSEvent.ModifierFlags; let symbol: String }
+let modeKeys: [ModeKey] = [
+    ModeKey(id: "cmd", title: "⌘ 1–9", flags: [.command], symbol: "⌘"),
+    ModeKey(id: "opt", title: "⌥ 1–9", flags: [.option], symbol: "⌥"),
+    ModeKey(id: "ctrl", title: "⌃ 1–9", flags: [.control], symbol: "⌃"),
+    ModeKey(id: "ctrlopt", title: "⌃⌥ 1–9", flags: [.control, .option], symbol: "⌃⌥"),
+    ModeKey(id: "shiftcmd", title: "⇧⌘ 1–9", flags: [.shift, .command], symbol: "⇧⌘"),
+    ModeKey(id: "off", title: "Off", flags: [], symbol: ""),
+]
+/// Hardware key codes of the 1–9 keys on the main row (layout independent).
+let digitKeys: [Int: Int] = [18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9]
 let defaultIgnoredApps = ["com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
                           "com.apple.keychainaccess", "com.apple.Passwords"]
 
@@ -112,6 +126,10 @@ enum Prefs {
             return on.contains(m) ? m : on[0]
         }
         set { d.set(newValue.rawValue, forKey: "mode") }
+    }
+    static var modeKey: ModeKey {
+        get { modeKeys.first { $0.id == d.string(forKey: "modeKey") } ?? modeKeys[0] }
+        set { d.set(newValue.id, forKey: "modeKey") }
     }
     static var aiProvider: AIProvider {
         get { aiProviders.first { $0.id == d.string(forKey: "ai.provider") } ?? aiProviders[0] }
@@ -573,6 +591,44 @@ enum Cal {
     }
 }
 
+// MARK: - PDF export (renders HTML off screen, saves to ~/Downloads)
+
+final class PDFExport: NSObject, WKNavigationDelegate {
+    static var running: [PDFExport] = []
+    let web: WKWebView
+    let name: String
+    let done: (String?) -> Void
+    init(name: String, done: @escaping (String?) -> Void) {
+        self.name = name; self.done = done
+        web = WKWebView(frame: NSRect(x: 0, y: 0, width: 612, height: 792), configuration: WKWebViewConfiguration())
+        super.init()
+        web.navigationDelegate = self
+    }
+    static func run(html: String, name: String, done: @escaping (String?) -> Void) {
+        let job = PDFExport(name: name, done: done)
+        running.append(job)
+        job.web.loadHTMLString(html, baseURL: nil)
+    }
+    func finish(_ path: String?) {
+        done(path)
+        PDFExport.running.removeAll { $0 === self }
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            webView.createPDF(configuration: WKPDFConfiguration()) { result in
+                guard case .success(let data) = result else { self.finish(nil); return }
+                let dir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+                let base = self.name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
+                var url = dir.appendingPathComponent((base.isEmpty ? "Note" : base) + ".pdf")
+                var i = 2
+                while FileManager.default.fileExists(atPath: url.path) { url = dir.appendingPathComponent("\(base) \(i).pdf"); i += 1 }
+                do { try data.write(to: url); self.finish(url.path) } catch { self.finish(nil) }
+            }
+        }
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finish(nil) }
+}
+
 // MARK: - Bridge for the local web app (notes, clipboard, calculators, calendar)
 
 final class LocalBridge: NSObject, WKScriptMessageHandlerWithReply {
@@ -629,6 +685,24 @@ final class LocalBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "calCreate": replyHandler(Cal.create(d["event"] as? [String: Any] ?? [:]), nil)
         case "calDelete": replyHandler(Cal.delete(str("id"), start: d["start"] as? Double ?? 0), nil)
         case "calOpen": Cal.open(str("id"), start: d["start"] as? Double ?? 0); replyHandler(true, nil)
+        case "remind": // a to-do reminder at a time (ms); replaces any earlier one for the same id
+            app.scheduleReminder(id: str("id"), at: d["at"] as? Double ?? 0, title: str("title"), body: str("body"))
+            replyHandler(true, nil)
+        case "unremind":
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["todo-" + str("id")])
+            replyHandler(true, nil)
+        case "auth": // Touch ID or the Mac password, for locked notes
+            let ctx = LAContext()
+            var err: NSError?
+            guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else { replyHandler(true, nil); return }
+            ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: str("reason").isEmpty ? "unlock this note" : str("reason")) { ok, _ in
+                DispatchQueue.main.async { replyHandler(ok, nil) }
+            }
+        case "exportPDF":
+            PDFExport.run(html: str("html"), name: str("name")) { path in
+                if let p = path, (d["open"] as? Bool) == true { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
+                replyHandler(path, nil)
+            }
         case "calSettings":
             if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { NSWorkspace.shared.open(u) }
             replyHandler(true, nil)
@@ -677,14 +751,22 @@ final class HotKeys {
 final class SlidePanel: NSPanel {
     var onCommandKey: ((String, Bool) -> Bool)?
     var onKeyDown: (() -> Void)?
+    /// A 1–9 key with these modifiers; return true to swallow it (mode switching).
+    var onModeDigit: ((Int, NSEvent.ModifierFlags) -> Bool)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown { onKeyDown?() }
+        if event.type == .keyDown {
+            onKeyDown?()
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if let n = digitKeys[Int(event.keyCode)], !mods.isEmpty, onModeDigit?(n, mods) == true { return }
+        }
         super.sendEvent(event)
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let mods = flags.intersection([.command, .option, .control, .shift])
+        if let n = digitKeys[Int(event.keyCode)], !mods.isEmpty, onModeDigit?(n, mods) == true { return true }
         if flags.contains(.command), !flags.contains(.control), let ch = event.charactersIgnoringModifiers?.lowercased(),
            onCommandKey?(ch, flags.contains(.shift)) == true {
             return true
@@ -737,6 +819,7 @@ final class ResizeHandle: NSView {
 final class TabBar: NSView {
     let titles: [String]
     let icons: [String]
+    let hint: String // modifier symbol shown before each number, "" = no hints
     var selected = 0 { didSet { if oldValue != selected { layoutItems(animated: true) } } }
     var vertical = false { didSet { if oldValue != vertical { needsLayout = true } } }
     var onSelect: ((Int) -> Void)?
@@ -746,9 +829,10 @@ final class TabBar: NSView {
     private var images: [NSImageView] = []
     private var hints: [NSTextField] = []
 
-    init(titles: [String], icons: [String]) {
+    init(titles: [String], icons: [String], hint: String = "⌘") {
         self.titles = titles
         self.icons = icons
+        self.hint = hint
         super.init(frame: .zero)
         wantsLayer = true
         layer?.addSublayer(track)
@@ -764,11 +848,11 @@ final class TabBar: NSView {
             l.lineBreakMode = .byClipping
             let iv = NSImageView(image: symbol(icons[i], size: 13))
             iv.imageScaling = .scaleProportionallyDown
-            let hint = NSTextField(labelWithString: "⌘\(i + 1)")
-            hint.font = .systemFont(ofSize: 9.5, weight: .medium)
-            hint.alignment = .center
-            addSubview(l); addSubview(iv); addSubview(hint)
-            labels.append(l); images.append(iv); hints.append(hint)
+            let h = NSTextField(labelWithString: hint.isEmpty || i > 8 ? "" : "\(hint)\(i + 1)")
+            h.font = .systemFont(ofSize: 9.5, weight: .medium)
+            h.alignment = .center
+            addSubview(l); addSubview(iv); addSubview(h)
+            labels.append(l); images.append(iv); hints.append(h)
         }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -803,7 +887,7 @@ final class TabBar: NSView {
             if showText {
                 labels[i].sizeToFit()
                 let lw = labels[i].frame.width, h = labels[i].frame.height
-                let fits = lw + hw + 6 <= r.width - 8 // show "⌘1" beside the title only when there is room
+                let fits = !hint.isEmpty && lw + hw + 6 <= r.width - 8 // show "⌘1" beside the title only when there is room
                 hints[i].isHidden = !fits
                 if fits {
                     let x0 = (r.midX - (lw + 4 + hw) / 2).rounded()
@@ -813,12 +897,12 @@ final class TabBar: NSView {
                     labels[i].frame = NSRect(x: r.minX + 2, y: (r.midY - h / 2).rounded(), width: r.width - 4, height: h)
                 }
             } else {
-                let room = r.height >= 34
+                let room = r.height >= 34 && !hint.isEmpty
                 hints[i].isHidden = !room
                 images[i].frame = NSRect(x: r.midX - 9, y: r.midY - 9 - (room ? 5 : 0), width: 18, height: 18)
                 hints[i].frame = NSRect(x: r.minX, y: r.midY + 5, width: r.width, height: hh)
             }
-            labels[i].toolTip = "\(titles[i])  ⌘\(i + 1)"
+            labels[i].toolTip = hint.isEmpty ? titles[i] : "\(titles[i])  \(hint)\(i + 1)"
             images[i].toolTip = labels[i].toolTip
         }
         pill.frame = slot(selected)
@@ -921,6 +1005,13 @@ final class SettingsVC: NSViewController {
         let modes = NSGridView(views: stride(from: 0, to: boxes.count, by: 2).map { [boxes[$0], boxes[$0 + 1]] })
         modes.rowSpacing = 5
         modes.columnSpacing = 6
+        let mk = NSPopUpButton(frame: .zero, pullsDown: false)
+        mk.addItems(withTitles: modeKeys.map(\.title))
+        mk.selectItem(at: modeKeys.firstIndex { $0.id == Prefs.modeKey.id } ?? 0)
+        mk.target = self
+        mk.action = #selector(modeKey(_:))
+        mk.controlSize = .small
+        mk.toolTip = "Hold this with a number key to switch modes. Clipboard quick paste and Notes slots use ⌥ 1–9, or ⌘ 1–9 when modes use ⌥."
         let ai = NSPopUpButton(frame: .zero, pullsDown: false)
         ai.addItems(withTitles: aiProviders.map(\.name))
         ai.selectItem(at: aiProviders.firstIndex { $0.id == Prefs.aiProvider.id } ?? 0)
@@ -930,6 +1021,7 @@ final class SettingsVC: NSViewController {
 
         let grid = NSGridView(views: [
             [label("Modes"), modes],
+            [label("Switch with"), mk],
             [label("AI chat"), ai],
             [label("Side"), side],
             [label("Width"), NSStackView(views: [w, widthValue])],
@@ -947,7 +1039,7 @@ final class SettingsVC: NSViewController {
         grid.column(at: 0).width = 74
         for r in 0..<grid.numberOfRows { grid.row(at: r).yPlacement = .center }
         grid.row(at: 0).yPlacement = .top
-        grid.row(at: 1).bottomPadding = 6
+        grid.row(at: 2).bottomPadding = 6
 
         let title = NSTextField(labelWithString: "Panel")
         title.font = .boldSystemFont(ofSize: 13)
@@ -989,6 +1081,10 @@ final class SettingsVC: NSViewController {
     @objc func toggleMode(_ b: NSButton) {
         let m = PanelMode.allCases[b.tag]
         if app?.setMode(m, enabled: b.state == .on) != true { b.state = .on; NSSound.beep() } // the last mode can't be turned off
+    }
+    @objc func modeKey(_ p: NSPopUpButton) {
+        let i = p.indexOfSelectedItem
+        if modeKeys.indices.contains(i) { app?.setModeKey(modeKeys[i]) }
     }
     @objc func aiProvider(_ p: NSPopUpButton) {
         let i = p.indexOfSelectedItem
@@ -1142,6 +1238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         panel.animationBehavior = .none
         panel.onCommandKey = { [weak self] ch, shift in self?.handleCommandKey(ch, shift: shift) ?? false }
         panel.onKeyDown = { [weak self] in self?.pinBecauseTyping() }
+        panel.onModeDigit = { [weak self] n, mods in self?.modeDigit(n, mods) ?? false }
 
         root = NSView(frame: startFrame)
         root.wantsLayer = true
@@ -1234,7 +1331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func makeTabs() -> TabBar {
         let on = Prefs.enabledModes
-        let t = TabBar(titles: on.map { modeTitles[$0]! }, icons: on.map { modeIcons[$0]! })
+        let t = TabBar(titles: on.map { modeTitles[$0]! }, icons: on.map { modeIcons[$0]! }, hint: Prefs.modeKey.symbol)
         t.onSelect = { [weak self] i in
             let on = Prefs.enabledModes
             if on.indices.contains(i) { self?.setPanelMode(on[i]) }
@@ -1298,6 +1395,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         rebuildMenu()
         applyMode()
         return true
+    }
+
+    /// The chosen modifier + 1–9 switches to the nth mode that's on. Returns false when the keys aren't ours.
+    func modeDigit(_ n: Int, _ mods: NSEvent.ModifierFlags) -> Bool {
+        let mk = Prefs.modeKey
+        guard mk.id != "off", mods == mk.flags else { return false }
+        let on = Prefs.enabledModes
+        if on.indices.contains(n - 1) { setPanelMode(on[n - 1]) }
+        return true
+    }
+
+    func setModeKey(_ k: ModeKey) {
+        Prefs.modeKey = k
+        rebuildTabs()
+        callLocal("SP.setKeys", jsonString(k.id))
     }
 
     func setAIProvider(_ p: AIProvider) {
@@ -1499,7 +1611,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         localIsReady = true
         let clips = pendingClips
         pendingClips = []
-        return ["mode": Prefs.mode.isLocal ? Prefs.mode.rawValue : "notes", "clips": clips,
+        return ["mode": Prefs.mode.isLocal ? Prefs.mode.rawValue : "notes", "clips": clips, "modeKey": Prefs.modeKey.id,
                 "ax": AXIsProcessTrusted(), "ignored": Prefs.ignoredApps]
     }
 
@@ -1761,16 +1873,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func handleCommandKey(_ ch: String, shift: Bool) -> Bool {
         var sel: Selector?
+        // ⇧⌘ combinations (⇧⌘X strikethrough, ⇧⌘A archive, ⇧⌘R read-only…) go to the page, except redo.
+        if shift && ch != "z" { return false }
         switch ch {
         case "c": sel = #selector(NSText.copy(_:))
         case "v": sel = #selector(NSText.paste(_:))
         case "x": sel = #selector(NSText.cut(_:))
         case "a": sel = #selector(NSResponder.selectAll(_:))
         case "z": sel = shift ? Selector(("redo:")) : Selector(("undo:"))
-        case "1", "2", "3", "4", "5", "6", "7", "8", "9": // ⌘n picks the nth mode that's turned on
-            let on = Prefs.enabledModes, i = (Int(ch) ?? 1) - 1
-            if on.indices.contains(i) { setPanelMode(on[i]) }
-            return true
         case "r": activeWebView.reload(); return true
         case "w": hide(); return true
         case "q": NSApp.terminate(nil); return true
@@ -1947,6 +2057,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
     }
 
+    func scheduleReminder(id: String, at: Double, title: String, body: String) {
+        let center = UNUserNotificationCenter.current()
+        let rid = "todo-" + id
+        center.removePendingNotificationRequests(withIdentifiers: [rid])
+        let date = Date(timeIntervalSince1970: at / 1000)
+        guard date > Date() else { return }
+        let c = UNMutableNotificationContent()
+        c.title = title.isEmpty ? "To-do" : title
+        c.body = body
+        c.sound = .default
+        c.userInfo = ["mode": PanelMode.calendar.rawValue, "todo": id]
+        if #available(macOS 12.0, *) { c.interruptionLevel = .timeSensitive }
+        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        center.add(UNNotificationRequest(identifier: rid, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+    }
+
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "notify", let d = message.body as? [String: Any] else { return }
         if visible && panel.isKeyWindow && Prefs.mode == .telegram { return }
@@ -1959,9 +2085,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let info = response.notification.request.content.userInfo
         let m = PanelMode(rawValue: info["mode"] as? String ?? "") ?? .telegram
         let nid = info["nid"] as? String ?? ""
+        let todo = info["todo"] as? String ?? ""
         DispatchQueue.main.async {
             self.setPanelMode(m)
             self.show(mode: .sticky)
+            if !todo.isEmpty { self.callLocal("SP.calOpenTodo", self.jsonString(todo)) }
             if m == .telegram, !nid.isEmpty {
                 let js = "(function(){var n=window.__tsN&&window.__tsN['\(nid)'];if(n){try{if(n.onclick)n.onclick.call(n,{target:n,preventDefault:function(){}});n.dispatchEvent(new Event('click'));}catch(e){}}})()"
                 self.webView.evaluateJavaScript(js, completionHandler: nil)

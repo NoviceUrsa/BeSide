@@ -1,5 +1,7 @@
-// BeSide — Calendar mode: the calendars on this Mac (EventKit: iCloud, Google, Exchange, local) as a month grid
-// and a two-week agenda, with natural-language quick add ("Clinic tomorrow 1–5pm @ OPD").
+// BeSide — Calendar mode: a Things-style planner on top of the calendars on this Mac (EventKit).
+// Lists: Inbox · Today (calendar events + to-dos + This Evening) · Upcoming (month grid + agenda) · Anytime · Someday · Logbook,
+// plus Areas and Projects with headings. To-dos have notes, checklists, tags, a "when" date, a deadline and a reminder.
+// Natural-language entry everywhere: "Call nephro tomorrow 3pm #ward by fri", "Clinic tomorrow 1-5pm @ OPD".
 'use strict';
 (() => {
 const HAS_DOM = typeof document !== 'undefined';
@@ -9,6 +11,10 @@ const DAY = 86400000;
 const sod = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const pad = (n) => String(n).padStart(2, '0');
+const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fromKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const isDateKey = (k) => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k);
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MON_RE = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 const WD_RE = '(sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?)';
@@ -32,7 +38,7 @@ function clock(h, m, ap) {
  * times "3pm", "3:30 pm", "15:00", "noon", "at 9"; ranges "1-5pm", "9am to 11", "13:00–15:30"; durations "for 2h", "30m";
  * a location after "@". No time → all-day. Default length 1 hour.
  */
-function parseQuick(input, now = new Date()) {
+function parseQuick(input, now = new Date(), fallbackTitle = 'New event') {
   let s = ' ' + String(input || '').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim() + ' ';
   const today = sod(now);
   let location = '';
@@ -74,7 +80,6 @@ function parseQuick(input, now = new Date()) {
       date = addDays(today, diff);
     });
 
-  // time range, single time, duration
   let startMin = null, endMin = null, dur = null;
   take(/\s(?:from\s)?(\d{1,2})(?::(\d{2}))?\s?(am|pm|a|p)?\s?(?:-|to|until|till)\s?(\d{1,2})(?::(\d{2}))?\s?(am|pm|a|p)?\s/i, (m) => {
     const [, h1, m1, a1, h2, m2, a2] = m;
@@ -107,12 +112,11 @@ function parseQuick(input, now = new Date()) {
 
   let title = s.replace(/\s+/g, ' ').trim();
   for (let i = 0; i < 3; i++) title = title.replace(/^(on|at|from|for|in|by|-|,)\s+/i, '').replace(/\s+(on|at|from|for|in|by|-|,)$/i, '').trim();
-  title = title || 'New event';
+  title = title || fallbackTitle;
 
   const base = date || today;
   if (startMin == null && dur != null && !date) { // "standup 15m" → starts at the next half hour
-    const t = new Date(now.getTime());
-    const next = Math.ceil((t.getHours() * 60 + t.getMinutes() + 1) / 30) * 30;
+    const next = Math.ceil((now.getHours() * 60 + now.getMinutes() + 1) / 30) * 30;
     startMin = next;
   }
   if (startMin != null) {
@@ -136,6 +140,33 @@ function monthDay(day, mon, year, today) {
   return d;
 }
 
+/**
+ * A to-do typed in plain words: "#tags", "by fri" / "due dec 20" (deadline), "someday", "tonight",
+ * plus everything parseQuick understands (a date sets When; a time also sets a reminder).
+ */
+function parseTodo(input, now = new Date()) {
+  let s = ' ' + String(input || '').replace(/\s+/g, ' ').trim() + ' ';
+  const tags = [];
+  s = s.replace(/\s#([\p{L}\p{N}_-]+)(?=\s)/gu, (m, t) => { if (!tags.includes(t)) tags.push(t); return ' '; });
+  let someday = false, evening = false;
+  s = s.replace(/\ssomeday\s/i, () => { someday = true; return ' '; });
+  if (/\s(tonight|this evening)\s/i.test(s)) { evening = true; s = s.replace(/\sthis evening\s/i, ' today '); }
+  let deadline = null;
+  const dm = s.match(/\s(?:by|due|deadline)\s+(.+?)\s*$/i);
+  if (dm) {
+    const r = parseQuick('x ' + dm[1], now);
+    if (r.hasDate && r.title === 'x') { deadline = dateKey(new Date(r.start)); s = s.slice(0, dm.index) + ' '; }
+  }
+  const r = parseQuick(s, now, 'New to-do');
+  const out = { title: r.title, tags, deadline, when: someday ? 'someday' : null, reminder: null, evening, notes: r.location ? `@ ${r.location}` : '' };
+  if (!someday && (r.hasDate || r.hasTime || evening)) out.when = dateKey(new Date(r.start));
+  if (r.hasTime) {
+    out.reminder = r.start;
+    if (new Date(r.start).getHours() >= 18) out.evening = true;
+  }
+  return out;
+}
+
 const VIDEO_RE = /https?:\/\/[^\s<>"')]*(?:zoom\.us\/(?:j|my|w|s)\/|meet\.google\.com\/[a-z]|teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|webex\.com\/(?:meet|join|\S*j\.php)|facetime\.apple\.com\/join)[^\s<>"')]*/i;
 /** A video-call link in the event, if any: { url, name }. */
 function videoLink(e) {
@@ -150,16 +181,30 @@ function videoLink(e) {
   return null;
 }
 
-if (!HAS_DOM) { module.exports = { parseQuick, videoLink }; return; }
+/** Which built-in list a to-do shows in (Things rules). */
+function listOf(t, todayKey) {
+  if (t.done || t.canceled) return 'logbook';
+  if (t.when === 'someday') return 'someday';
+  if (isDateKey(t.when)) return t.when <= todayKey ? 'today' : 'upcoming';
+  if (t.when === 'anytime' || t.project || t.area) return 'anytime';
+  return 'inbox';
+}
+
+if (!HAS_DOM) { module.exports = { parseQuick, parseTodo, videoLink, listOf, dateKey }; return; }
 
 // ───────────────────────── state ─────────────────────────
 const { $, esc, native, toast, showMenu } = window.SPX;
-let K = null;               // saved: hidden calendars, default calendar, alert
-let STATUS;                 // EventKit access: full | notDetermined | denied | restricted | writeOnly | null (no native side); undefined = checking
+let K = null;               // saved: lists, to-dos, projects, areas, calendar choices
+let STATUS;                 // EventKit access: full | notDetermined | denied | restricted | writeOnly | null; undefined = checking
 let CALS = [], DEFAULT_ID = '';
 let EVENTS = [], RANGE = [0, 0], SEQ = 0;
-let VIEW = null, SEL = null; // first of the shown month, selected day
-let RL = [];                 // events in the current agenda, by data-ev index
+let VIEW = null, SEL = null; // Upcoming: first of the shown month, selected day
+let RL = [];                 // events in the current render, by data-ev index
+let EXP = null;              // id of the expanded (editing) to-do
+let CUR = null;              // id of the selected to-do (keyboard)
+let FIND = '';               // Quick Find text
+let FINDING = false;         // Quick Find field shown outside the home screen
+let TAGF = null;             // tag filter in the current list
 let saveT = null;
 
 const WEEK_START = (() => {
@@ -170,34 +215,150 @@ const WEEK_START = (() => {
   } catch (e) { return 0; }
 })();
 
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => native({ type: 'save', name: 'cal', data: JSON.stringify(K) }), 300); };
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const fmtDay = (d) => d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+const shortDate = (k) => { const d = fromKey(k); return `${d.getDate()} ${d.toLocaleDateString([], { month: 'short' })}`; };
+const todayKey = () => dateKey(new Date());
 const visibleEvents = () => EVENTS.filter((e) => !K.hidden.includes(e.cal));
 const onDay = (list, d) => {
   const a = d.getTime(), b = addDays(d, 1).getTime();
   return list.filter((e) => e.start < b && (e.end > a || (e.end === e.start && e.start >= a)));
 };
-const svg = (p) => `<svg viewBox="0 0 24 24">${p}</svg>`;
+const svg = (p, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24">${p}</svg>`;
 const IC = {
-  left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
+  left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>', back: '<path d="m15 18-6-6 6-6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
   cals: '<rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/>',
   video: '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/>',
   pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
   rep: '<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
+  inbox: '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 4.5h13L21 13v6.5H3V13z"/>',
+  today: '<path d="m12 3.2 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.6l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z"/>',
+  upcoming: '<rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 3v3M16 3v3"/><path d="M7.5 13h2M11 13h2M14.5 13h2M7.5 16.5h2M11 16.5h2"/>',
+  anytime: '<path d="m12 3.5 9 4.8-9 4.8-9-4.8z"/><path d="m3 12.3 9 4.8 9-4.8"/><path d="m3 16.2 9 4.8 9-4.8"/>',
+  someday: '<rect x="3" y="4" width="18" height="5" rx="1.2"/><path d="M5 9v10.5h14V9M10 13h4"/>',
+  logbook: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="m8.5 12 2.5 2.5 5-5"/>',
+  evening: '<path d="M19.5 14.6A7.8 7.8 0 1 1 9.4 4.5a6.2 6.2 0 0 0 10.1 10.1z"/>',
+  area: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
+  tag: '<path d="M20.5 13.5 13.5 20.5a2 2 0 0 1-2.8 0L3 12.8V3h9.8l7.7 7.7a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.3"/>',
+  flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  check: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>',
+  notes: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h3"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>',
+  move: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  tick: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
 };
+const LISTS = [
+  ['inbox', 'Inbox', 'inbox'], ['today', 'Today', 'today'], ['upcoming', 'Upcoming', 'upcoming'],
+  ['anytime', 'Anytime', 'anytime'], ['someday', 'Someday', 'someday'], ['logbook', 'Logbook', 'logbook'],
+];
+const listIcon = (k) => `<span class="li-ic ic-${k}">${svg(IC[k])}</span>`;
+
+// ───────────────────────── model ─────────────────────────
+const todoById = (id) => K.todos.find((t) => t.id === id);
+const projById = (id) => K.projects.find((p) => p.id === id);
+const areaById = (id) => K.areas.find((a) => a.id === id);
+const live = (t) => !t.done || (t.doneAt && Date.now() - t.doneAt < 4000); // just-completed stay visible for a moment
+/** The list a to-do belongs to, ignoring whether it's done (so a just-ticked item stays put for a moment). */
+const baseList = (t, tk) => listOf({ ...t, done: false, canceled: false }, tk);
+const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.created - b.created;
+const allTags = () => [...new Set(K.todos.flatMap((t) => t.tags || []))].sort((a, b) => a.localeCompare(b));
+const nextOrder = () => (K.todos.reduce((m, t) => Math.max(m, t.order ?? 0), 0) + 1);
+
+function projStats(p) {
+  const ts = K.todos.filter((t) => t.project === p.id && !t.canceled);
+  return { total: ts.length, done: ts.filter((t) => t.done).length, open: ts.filter((t) => !t.done).length };
+}
+function pie(p, size = 15) {
+  const s = projStats(p), frac = p.done ? 1 : s.total ? s.done / s.total : 0, r = 5.2, c = 2 * Math.PI * r;
+  return `<svg class="pie ${p.done ? 'full' : ''}" width="${size}" height="${size}" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.2" class="ring"/>`
+    + `<circle cx="7" cy="7" r="${r / 2}" class="fill" stroke-dasharray="${(frac * c / 2).toFixed(2)} ${c}" transform="rotate(-90 7 7)" style="stroke-width:${r}"/></svg>`;
+}
+
+function setReminder(t) {
+  if (t.reminder && !t.done && t.reminder > Date.now()) {
+    native({ type: 'remind', id: t.id, at: t.reminder, title: t.title || 'To-do',
+      body: [t.project && projById(t.project) ? projById(t.project).title : '', t.notes ? t.notes.split('\n')[0] : ''].filter(Boolean).join(' · ') });
+  } else native({ type: 'unremind', id: t.id });
+}
+
+function newTodo(ctx = {}) {
+  const t = { id: uid(), title: '', notes: '', check: [], tags: [], when: null, evening: false, deadline: null, reminder: null,
+    project: null, heading: null, area: null, done: false, doneAt: null, created: Date.now(), order: nextOrder(), ...ctx, _new: true };
+  K.todos.push(t);
+  return t;
+}
+
+/** Context for a new to-do from the list on screen. */
+function contextForView() {
+  const v = K.view;
+  if (v === 'today') return { when: todayKey() };
+  if (v === 'upcoming') return { when: dateKey(SEL > sod(new Date()) ? SEL : addDays(sod(new Date()), 1)) };
+  if (v === 'anytime') return { when: 'anytime' };
+  if (v === 'someday') return { when: 'someday' };
+  if (v.startsWith('p:')) return { project: v.slice(2) };
+  if (v.startsWith('a:')) return { area: v.slice(2) };
+  if (v.startsWith('tag:')) return { tags: [v.slice(4)] };
+  return {};
+}
+
+function commitNew(t) {
+  if (!t._new) return;
+  delete t._new;
+  if (!t.title.trim()) { K.todos = K.todos.filter((x) => x !== t); return; }
+  const p = parseTodo(t.title);
+  t.title = p.title;
+  t.tags = [...new Set([...(t.tags || []), ...p.tags])];
+  if (p.when) t.when = p.when;
+  if (p.evening) t.evening = true;
+  if (p.deadline) t.deadline = p.deadline;
+  if (p.reminder) t.reminder = p.reminder;
+  if (p.notes && !t.notes) t.notes = p.notes;
+  setReminder(t);
+}
+
+function collapse() {
+  if (!EXP) return;
+  const t = todoById(EXP);
+  EXP = null;
+  if (t) commitNew(t);
+  save();
+}
+
+function complete(t, on = !t.done) {
+  t.done = on; t.doneAt = on ? Date.now() : null;
+  if (on) native({ type: 'unremind', id: t.id }); else setReminder(t);
+  save();
+  renderMain();
+  if (on) setTimeout(() => { if (document.body.classList.contains('cal')) renderMain(); }, 4200);
+}
+
+function removeTodo(t) {
+  const i = K.todos.indexOf(t);
+  if (i < 0) return;
+  K.todos.splice(i, 1);
+  native({ type: 'unremind', id: t.id });
+  if (EXP === t.id) EXP = null;
+  save(); renderMain();
+  toast('To-do deleted', 'Undo', () => { K.todos.splice(i, 0, t); setReminder(t); save(); renderMain(); });
+}
 
 // ───────────────────────── data ─────────────────────────
 async function load() {
   const raw = await native({ type: 'load', name: 'cal' });
   try { K = raw ? JSON.parse(raw) : null; } catch (e) { K = null; }
-  K = Object.assign({ hidden: [], defaultCal: null, alert: 10 }, K || {});
-  if (!Array.isArray(K.hidden)) K.hidden = [];
+  K = Object.assign({ hidden: [], defaultCal: null, alert: 10, view: 'today', todos: [], projects: [], areas: [], showEvents: true }, K || {});
+  for (const k of ['hidden', 'todos', 'projects', 'areas']) if (!Array.isArray(K[k])) K[k] = [];
+  K.todos.forEach((t) => { delete t._new; t.check = t.check || []; t.tags = t.tags || []; });
   SEL = sod(new Date());
   VIEW = new Date(SEL.getFullYear(), SEL.getMonth(), 1);
-  document.addEventListener('input', (e) => { if (e.target && e.target.id === 'calq') preview(); });
-  setInterval(() => { if (document.body.classList.contains('cal') && !document.hidden) renderMain(); }, 60000);
+  document.addEventListener('input', onInput);
+  K.todos.filter((t) => t.reminder && !t.done && t.reminder > Date.now()).forEach(setReminder); // keep the scheduled reminders in step
+  setInterval(() => { if (document.body.classList.contains('cal') && !document.hidden && !EXP) renderMain(); }, 60000);
 }
 
 function gridStart() {
@@ -206,72 +367,236 @@ function gridStart() {
 }
 
 async function refresh() {
-  if (STATUS !== 'full') return;
+  if (STATUS !== 'full') { if (document.body.classList.contains('cal')) renderMain(); return; }
   const gs = gridStart(), ge = addDays(gs, 42);
-  const from = Math.min(gs.getTime(), SEL.getTime()), to = Math.max(ge.getTime(), addDays(SEL, 15).getTime());
+  const t0 = sod(new Date());
+  const from = Math.min(gs.getTime(), SEL.getTime(), t0.getTime()), to = Math.max(ge.getTime(), addDays(SEL, 15).getTime(), addDays(t0, 2).getTime());
   const seq = ++SEQ;
   const [list, cals] = await Promise.all([native({ type: 'calEvents', from, to }), CALS.length ? null : native({ type: 'calCalendars' })]);
   if (seq !== SEQ) return;
   if (cals) { CALS = cals.calendars || []; DEFAULT_ID = cals.defaultId || ''; }
   EVENTS = Array.isArray(list) ? list : [];
   RANGE = [from, to];
-  if (document.body.classList.contains('cal')) renderMain();
+  if (document.body.classList.contains('cal') && !EXP) renderMain();
 }
 
 async function checkAccess() {
   const st = await native({ type: 'calStatus' });
   const changed = st !== STATUS;
   STATUS = st;
-  if (changed && document.body.classList.contains('cal')) render(); // the header (quick add) depends on access
+  if (changed && document.body.classList.contains('cal')) render();
   if (STATUS === 'full') { if (changed) CALS = []; await refresh(); }
 }
 
 // ───────────────────────── views ─────────────────────────
+function viewTitle() {
+  const v = K.view;
+  const L = LISTS.find((l) => l[0] === v);
+  if (L) return { icon: listIcon(L[2]), title: L[1] };
+  if (v.startsWith('p:')) { const p = projById(v.slice(2)); return { icon: p ? pie(p, 18) : '', title: p ? p.title || 'New project' : 'Project' }; }
+  if (v.startsWith('a:')) { const a = areaById(v.slice(2)); return { icon: `<span class="li-ic ic-area">${svg(IC.area)}</span>`, title: a ? a.title : 'Area' }; }
+  if (v.startsWith('tag:')) return { icon: `<span class="li-ic ic-tag">${svg(IC.tag)}</span>`, title: v.slice(4) };
+  return { icon: '', title: 'Lists' };
+}
+
 function render() {
-  const month = VIEW.toLocaleDateString([], { month: 'long', year: 'numeric' });
-  $('#top').innerHTML = `<div class="row cal-h">
-      <button class="ib" data-cl="prev" title="Previous month">${svg(IC.left)}</button>
-      <button class="cal-title" data-cl="today" title="Go to today">${esc(month)}</button>
-      <button class="ib" data-cl="next" title="Next month">${svg(IC.right)}</button>
+  const v = K.view, home = v === 'home';
+  const { icon, title } = viewTitle();
+  const strip = LISTS.map(([k, label, ic]) => `<button class="cl-tab ${v === k ? 'on' : ''}" data-view="${k}" title="${label}">${listIcon(ic)}</button>`).join('');
+  $('#top').innerHTML = `<div class="row cl-h">
+      ${home ? '' : `<button class="ib" data-cl="home" title="All lists  Esc">${svg(IC.back)}</button>`}
+      <div class="cl-strip">${strip}<button class="cl-tab ${home ? 'on' : ''}" data-view="home" title="All lists & projects"><span class="li-ic ic-more">${svg(IC.more)}</span></button></div>
       <span class="cal-sp"></span>
-      <button class="chip" data-cl="today">Today</button>
-      <button class="ib" data-cl="cals" title="Calendars">${svg(IC.cals)}</button>
+      <button class="ib" data-cl="find" title="Quick Find  ⌘F">${svg(IC.search)}</button>
+      <button class="ib" data-cl="cals" title="Calendars & options">${svg(IC.cals)}</button>
     </div>
-    ${STATUS === 'full' ? `<div class="row"><label class="search cal-add">${svg(IC.plus)}<input id="calq" placeholder="Add: Clinic tomorrow 1–5pm @ OPD" autocomplete="off" spellcheck="false"></label></div>
-    <div id="calprev" class="cal-prev" hidden></div>` : ''}`;
+    ${home || FIND || FINDING ? `<div class="row"><label class="search">${svg(IC.search)}<input id="clfind" placeholder="Quick Find" value="${esc(FIND)}" autocomplete="off" spellcheck="false"></label></div>` : ''}
+    ${!home && !FIND && !FINDING ? `<div class="cl-title ${v.startsWith('p:') ? 'proj' : ''}">${icon}<span ${v.startsWith('p:') || v.startsWith('a:') ? 'data-cl="rename" title="Double-click to rename"' : ''}>${esc(title)}</span>
+      ${v.startsWith('p:') || v.startsWith('a:') ? `<button class="ib" data-cl="listmenu" title="More">${svg(IC.more)}</button>` : ''}</div>` : ''}
+    ${v === 'upcoming' && STATUS === 'full' && !FIND ? `<div class="row cal-h">
+      <button class="ib" data-cl="prev" title="Previous month">${svg(IC.left)}</button>
+      <button class="cal-title" data-cl="today" title="Go to today">${esc(VIEW.toLocaleDateString([], { month: 'long', year: 'numeric' }))}</button>
+      <button class="ib" data-cl="next" title="Next month">${svg(IC.right)}</button><span class="cal-sp"></span>
+      <label class="search cal-add">${svg(IC.cals)}<input id="calq" placeholder="New event: Clinic tomorrow 1–5pm @ OPD" autocomplete="off" spellcheck="false"></label></div>
+      <div id="calprev" class="cal-prev" hidden></div>` : ''}`;
   renderMain();
 }
 
 function renderMain() {
   const main = $('#main'), foot = $('#foot');
-  if (!main) return;
-  if (STATUS !== 'full') {
-    foot.innerHTML = '';
-    main.innerHTML = accessHtml();
-    return;
-  }
+  if (!main || !K) return;
+  RL = [];
   const keep = main.scrollTop;
-  const evs = visibleEvents();
-  main.innerHTML = `<div class="cal-month">${monthHtml(evs)}</div><div class="cal-agenda">${agendaHtml(evs)}</div>`;
+  const v = K.view;
+  let html;
+  if (FIND) html = findHtml();
+  else if (v === 'home') html = homeHtml();
+  else if (v === 'today') html = todayHtml();
+  else if (v === 'upcoming') html = upcomingHtml();
+  else if (v === 'inbox') html = listHtml(K.todos.filter((t) => live(t) && baseList(t, todayKey()) === 'inbox'), 'Your Inbox is empty. Things you capture land here until you give them a date or a project.');
+  else if (v === 'anytime') html = groupedHtml((t) => live(t) && ['today', 'anytime'].includes(baseList(t, todayKey())), 'Nothing to do right now.');
+  else if (v === 'someday') html = groupedHtml((t) => live(t) && baseList(t, todayKey()) === 'someday', 'Ideas for one day go here.');
+  else if (v === 'logbook') html = logbookHtml();
+  else if (v.startsWith('p:')) html = projectHtml(projById(v.slice(2)));
+  else if (v.startsWith('a:')) html = areaHtml(areaById(v.slice(2)));
+  else if (v.startsWith('tag:')) html = listHtml(K.todos.filter((t) => live(t) && (t.tags || []).includes(v.slice(4))), 'No to-dos with this tag.');
+  else html = homeHtml();
+  main.innerHTML = html + (v !== 'logbook' && v !== 'home' && !FIND ? `<button class="cl-plus" data-cl="plus" title="New to-do  ⌘N (right-click for more)">${svg(IC.plus)}</button>` : '');
   if (keep) main.scrollTop = keep;
-  const today = sod(new Date());
-  const nToday = onDay(evs, today).length;
-  const wk = evs.filter((e) => e.start < addDays(today, 7).getTime() && e.end > today.getTime()).length;
-  foot.innerHTML = `<span>${nToday ? `${nToday} today` : 'Nothing today'} · ${wk} in the next 7 days</span><span class="cal-sp"></span>
-    <span><kbd>T</kbd> today <kbd>N</kbd> new <kbd>←</kbd><kbd>→</kbd> day</span>`;
+  const open = K.todos.filter((t) => !t.done && listOf(t, todayKey()) === 'today').length;
+  foot.innerHTML = `<span>${open ? `${open} to-do${open > 1 ? 's' : ''} today` : 'Today is clear'}${STATUS === 'full' ? ` · ${onDay(visibleEvents(), sod(new Date())).length} events` : ''}</span><span class="cal-sp"></span>
+    <span><kbd>⌘N</kbd> new <kbd>⌘K</kbd> done <kbd>⌘F</kbd> find</span>`;
+  if (EXP) {
+    const card = main.querySelector(`.td.exp[data-todo="${EXP}"]`);
+    if (card) { autoGrow(card); const ti = card.querySelector('.td-title'); if (ti && !ti.value) ti.focus(); }
+  }
 }
 
-function accessHtml() {
-  if (STATUS === 'notDetermined') {
-    return `<div class="empty cal-empty"><div class="cal-big">${svg(IC.cals)}</div>
-      <b>See your calendars here</b><br>BeSide reads the calendars on this Mac, including iCloud, Google and Exchange accounts added in System Settings › Internet Accounts.
-      <div><button class="btn primary" data-cl="allow">Allow calendar access</button></div></div>`;
+function tagChips(list) {
+  const tags = [...new Set(list.flatMap((t) => t.tags || []))].sort();
+  if (!tags.length) return '';
+  return `<div class="row scrollx cl-tags"><button class="chip ${!TAGF ? 'on' : ''}" data-tagf="">All</button>${tags.map((g) => `<button class="chip ${TAGF === g ? 'on' : ''}" data-tagf="${esc(g)}">${esc(g)}</button>`).join('')}</div>`;
+}
+const applyTag = (list) => (TAGF ? list.filter((t) => (t.tags || []).includes(TAGF)) : list);
+
+function listHtml(list, empty) {
+  list = list.sort(byOrder);
+  const chips = tagChips(list);
+  list = applyTag(list);
+  return chips + (list.length ? `<div class="cl-list">${list.map((t) => todoHtml(t)).join('')}</div>` : `<div class="empty cl-empty">${esc(empty)}</div>`);
+}
+
+function groupedHtml(pred, empty) {
+  const list = applyTag(K.todos.filter(pred)).sort(byOrder);
+  if (!list.length) return `<div class="empty cl-empty">${esc(empty)}</div>`;
+  const groups = new Map();
+  for (const t of list) { const k = t.project || (t.area ? 'a:' + t.area : ''); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+  let html = tagChips(K.todos.filter(pred));
+  for (const [k, ts] of [...groups.entries()].sort((a, b) => (a[0] === '' ? -1 : b[0] === '' ? 1 : 0))) {
+    const p = k && !k.startsWith('a:') ? projById(k) : null, a = k.startsWith('a:') ? areaById(k.slice(2)) : null;
+    if (p) html += `<div class="cl-group" data-view="p:${p.id}">${pie(p)}<b>${esc(p.title || 'New project')}</b></div>`;
+    else if (a) html += `<div class="cl-group" data-view="a:${a.id}"><span class="li-ic ic-area">${svg(IC.area)}</span><b>${esc(a.title)}</b></div>`;
+    html += `<div class="cl-list">${ts.map((t) => todoHtml(t, { hideProject: true })).join('')}</div>`;
   }
-  if (STATUS === undefined) return '';
-  if (STATUS === null) return '<div class="empty cal-empty">Calendar is available in the BeSide app.</div>';
-  return `<div class="empty cal-empty"><div class="cal-big">${svg(IC.cals)}</div>
-    <b>BeSide can't read your calendars</b><br>${STATUS === 'writeOnly' ? 'It has add-only access. ' : ''}Turn on <b>Full Access</b> for BeSide in System Settings › Privacy &amp; Security › Calendars, then come back here.
-    <div><button class="btn primary" data-cl="privacy">Open Privacy Settings</button> <button class="btn" data-cl="recheck">Check again</button></div></div>`;
+  return html;
+}
+
+function todayHtml() {
+  const tk = todayKey();
+  const over = (t) => (isDateKey(t.when) && t.when < tk ? 1 : 0);
+  const list = K.todos.filter((t) => live(t) && baseList(t, tk) === 'today').sort((a, b) => over(b) - over(a) || byOrder(a, b));
+  const day = list.filter((t) => !t.evening), eve = list.filter((t) => t.evening);
+  let html = '';
+  if (STATUS === 'full' && K.showEvents) {
+    const evs = onDay(visibleEvents(), sod(new Date())).sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start));
+    if (evs.length) html += `<div class="cl-events">${evs.map((e) => miniEvent(e)).join('')}</div>`;
+  } else if (STATUS === 'notDetermined') {
+    html += '<button class="cl-hint" data-cl="allow">Show your calendar events here — allow calendar access</button>';
+  }
+  html += tagChips(list);
+  const d = applyTag(day), e = applyTag(eve);
+  html += d.length ? `<div class="cl-list">${d.map((t) => todoHtml(t, { inToday: true })).join('')}</div>` : (e.length ? '' : '<div class="empty cl-empty">Nothing planned for today. Enjoy it, or press ⌘N.</div>');
+  if (e.length) html += `<div class="cl-head eve">${listIcon('evening')}This Evening</div><div class="cl-list">${e.map((t) => todoHtml(t, { inToday: true })).join('')}</div>`;
+  return html;
+}
+
+function miniEvent(e) {
+  const idx = RL.push(e) - 1, v = videoLink(e), now = Date.now();
+  const live = !e.allDay && e.start <= now && e.end > now;
+  return `<div class="cl-ev ${e.end <= now ? 'past' : ''} ${live ? 'live' : ''}" data-ev="${idx}" style="--c:${esc(e.color)}">
+    <span class="t">${e.allDay ? 'all-day' : esc(fmtTime(e.start))}</span><span class="n">${esc(e.title || '(No title)')}</span>
+    ${v && e.end > now ? `<button class="cal-join sm" data-join="${idx}">${svg(IC.video)}${esc(v.name)}</button>` : ''}</div>`;
+}
+
+function homeHtml() {
+  const tk = todayKey();
+  const count = (k) => K.todos.filter((t) => !t.done && listOf(t, tk) === k && (k !== 'inbox' || (!t.project && !t.area))).length;
+  const overdue = K.todos.filter((t) => !t.done && ((isDateKey(t.when) && t.when < tk) || (t.deadline && t.deadline < tk))).length;
+  let html = `<div class="cl-home">${LISTS.map(([k, label, ic]) => {
+    const n = k === 'logbook' || k === 'upcoming' ? 0 : count(k);
+    return `<button class="cl-row" data-view="${k}">${listIcon(ic)}<span>${label}</span>${k === 'today' && overdue ? `<em class="due">${overdue}</em>` : ''}${n ? `<em>${n}</em>` : ''}</button>`;
+  }).join('')}</div>`;
+  const projRow = (p) => { const s = projStats(p); return `<button class="cl-row proj" data-view="p:${p.id}">${pie(p)}<span>${esc(p.title || 'New project')}</span>${s.open ? `<em>${s.open}</em>` : ''}</button>`; };
+  const loose = K.projects.filter((p) => !p.area && !p.done).sort(byOrder);
+  if (loose.length) html += `<div class="cl-home">${loose.map(projRow).join('')}</div>`;
+  for (const a of [...K.areas].sort(byOrder)) {
+    const ps = K.projects.filter((p) => p.area === a.id && !p.done).sort(byOrder);
+    html += `<div class="cl-home"><button class="cl-row area" data-view="a:${a.id}"><span class="li-ic ic-area">${svg(IC.area)}</span><span>${esc(a.title)}</span></button>${ps.map(projRow).join('')}</div>`;
+  }
+  const tags = allTags();
+  if (tags.length) html += `<div class="row scrollx cl-tags">${tags.map((g) => `<button class="chip" data-view="tag:${esc(g)}">${svg(IC.tag, 'tg')}${esc(g)}</button>`).join('')}</div>`;
+  html += `<div class="row cl-newrow"><button class="btn" data-cl="newproj">${svg(IC.plus)} New project</button><button class="btn" data-cl="newarea">${svg(IC.plus)} New area</button></div>`;
+  return html;
+}
+
+function projectHtml(p) {
+  if (!p) return '<div class="empty cl-empty">This project was removed.</div>';
+  const ts = K.todos.filter((t) => t.project === p.id && live(t)).sort(byOrder);
+  const s = projStats(p);
+  let html = `<div class="cl-pnotes">${p.notes ? `<div class="md" data-cl="pnotes">${window.SPX.inline ? p.notes.split('\n').map((l) => `<div>${window.SPX.inline(l) || '&nbsp;'}</div>`).join('') : esc(p.notes)}</div>`
+    : '<button class="cl-addnotes" data-cl="pnotes">Notes</button>'}</div>
+    <div class="cl-pmeta">${s.total ? `${s.done} of ${s.total} done` : 'No to-dos yet'}${p.deadline ? ` · ${svg(IC.flag)} ${esc(shortDate(p.deadline))}` : ''}${p.area && areaById(p.area) ? ` · ${esc(areaById(p.area).title)}` : ''}</div>`;
+  html += tagChips(ts);
+  const loose = applyTag(ts.filter((t) => !t.heading || !(p.headings || []).some((h) => h.id === t.heading)));
+  if (loose.length) html += `<div class="cl-list">${loose.map((t) => todoHtml(t, { hideProject: true })).join('')}</div>`;
+  for (const h of p.headings || []) {
+    const hs = applyTag(ts.filter((t) => t.heading === h.id));
+    html += `<div class="cl-heading" data-heading="${h.id}"><span>${esc(h.title || 'New heading')}</span><button class="ib" data-hmenu="${h.id}" title="Heading options">${svg(IC.more)}</button></div>`;
+    html += `<div class="cl-list">${hs.map((t) => todoHtml(t, { hideProject: true })).join('') || `<button class="cl-addhere" data-addh="${h.id}">${svg(IC.plus)} Add to-do</button>`}</div>`;
+  }
+  if (!ts.length && !(p.headings || []).length) html += '<div class="empty cl-empty">Add the first to-do with the + button.</div>';
+  return html;
+}
+
+function areaHtml(a) {
+  if (!a) return '<div class="empty cl-empty">This area was removed.</div>';
+  const ps = K.projects.filter((p) => p.area === a.id && !p.done).sort(byOrder);
+  const ts = K.todos.filter((t) => t.area === a.id && !t.project && live(t)).sort(byOrder);
+  let html = ps.length ? `<div class="cl-home">${ps.map((p) => `<button class="cl-row proj" data-view="p:${p.id}">${pie(p)}<span>${esc(p.title || 'New project')}</span>${projStats(p).open ? `<em>${projStats(p).open}</em>` : ''}</button>`).join('')}</div>` : '';
+  html += ts.length ? `<div class="cl-list">${ts.map((t) => todoHtml(t)).join('')}</div>` : '';
+  return html || '<div class="empty cl-empty">Add projects or to-dos to this area.</div>';
+}
+
+function logbookHtml() {
+  const done = K.todos.filter((t) => t.done || t.canceled).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  const pdone = K.projects.filter((p) => p.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  if (!done.length && !pdone.length) return '<div class="empty cl-empty">Completed to-dos and projects are kept here.</div>';
+  let html = '', last = '';
+  for (const t of done) {
+    const d = new Date(t.doneAt || t.created), k = dateKey(d);
+    if (k !== last) { last = k; html += `<div class="cl-head">${sameDay(d, new Date()) ? 'Today' : esc(fmtDay(d))}</div>`; }
+    html += todoHtml(t, { logbook: true });
+  }
+  if (pdone.length) html += `<div class="cl-head">Completed projects</div><div class="cl-home">${pdone.map((p) => `<button class="cl-row proj" data-view="p:${p.id}">${pie(p)}<span>${esc(p.title)}</span></button>`).join('')}</div>`;
+  return `<div class="cl-list">${html}</div>`;
+}
+
+function findHtml() {
+  const words = FIND.toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (s) => words.every((w) => s.toLowerCase().includes(w));
+  const lists = LISTS.filter(([, l]) => hit(l));
+  const projs = K.projects.filter((p) => hit(p.title || ''));
+  const areas = K.areas.filter((a) => hit(a.title));
+  const tags = allTags().filter((g) => hit(g));
+  const todos = K.todos.filter((t) => hit(`${t.title} ${t.notes} ${(t.tags || []).join(' ')} ${(t.check || []).map((c) => c.t).join(' ')}`)).sort((a, b) => (a.done - b.done) || byOrder(a, b)).slice(0, 60);
+  const evs = STATUS === 'full' ? visibleEvents().filter((e) => hit(`${e.title} ${e.location}`)).slice(0, 10) : [];
+  let html = '';
+  if (lists.length || projs.length || areas.length) {
+    html += `<div class="cl-home">${lists.map(([k, l, ic]) => `<button class="cl-row" data-view="${k}">${listIcon(ic)}<span>${l}</span></button>`).join('')}`
+      + `${areas.map((a) => `<button class="cl-row" data-view="a:${a.id}"><span class="li-ic ic-area">${svg(IC.area)}</span><span>${esc(a.title)}</span></button>`).join('')}`
+      + `${projs.map((p) => `<button class="cl-row proj" data-view="p:${p.id}">${pie(p)}<span>${esc(p.title)}</span></button>`).join('')}</div>`;
+  }
+  if (tags.length) html += `<div class="row scrollx cl-tags">${tags.map((g) => `<button class="chip" data-view="tag:${esc(g)}">${svg(IC.tag, 'tg')}${esc(g)}</button>`).join('')}</div>`;
+  if (todos.length) html += `<div class="cl-list">${todos.map((t) => todoHtml(t, { showList: true })).join('')}</div>`;
+  if (evs.length) html += `<div class="cl-head">Calendar</div><div class="cl-events">${evs.map((e) => miniEvent(e)).join('')}</div>`;
+  return html || '<div class="empty cl-empty">No matches.</div>';
+}
+
+// ── Upcoming: month grid + day agenda with events and to-dos ──
+function upcomingHtml() {
+  const evs = STATUS === 'full' ? visibleEvents() : [];
+  const hint = STATUS === 'notDetermined' ? '<button class="cl-hint" data-cl="allow">Show your calendar events here — allow calendar access</button>' : '';
+  return `${hint}<div class="cal-month">${monthHtml(evs)}</div><div class="cal-agenda">${agendaHtml(evs)}</div>`;
 }
 
 function monthHtml(evs) {
@@ -280,32 +605,36 @@ function monthHtml(evs) {
   for (let i = 0; i < 7; i++) names.push(addDays(gs, i).toLocaleDateString([], { weekday: 'narrow' }));
   let cells = '';
   for (let i = 0; i < 42; i++) {
-    const d = addDays(gs, i);
+    const d = addDays(gs, i), k = dateKey(d);
     const list = onDay(evs, d);
-    const dots = [...new Set(list.map((e) => e.color))].slice(0, 3).map((c) => `<i style="background:${esc(c)}"></i>`).join('');
+    const todos = K.todos.filter((t) => !t.done && (t.when === k || t.deadline === k));
+    const colors = [...new Set(list.map((e) => e.color))].slice(0, todos.length ? 2 : 3);
+    const dots = colors.map((c) => `<i style="background:${esc(c)}"></i>`).join('') + (todos.length ? '<i class="todo"></i>' : '');
     const cls = [d.getMonth() !== VIEW.getMonth() ? 'out' : '', sameDay(d, today) ? 'today' : '', sameDay(d, SEL) ? 'sel' : ''].join(' ');
-    cells += `<button class="cal-d ${cls}" data-day="${d.getTime()}" title="${esc(fmtDay(d))}${list.length ? ` · ${list.length} event${list.length > 1 ? 's' : ''}` : ''}"><span>${d.getDate()}</span><em>${dots}</em></button>`;
+    const n = list.length + todos.length;
+    cells += `<button class="cal-d ${cls}" data-day="${d.getTime()}" title="${esc(fmtDay(d))}${n ? ` · ${n} item${n > 1 ? 's' : ''}` : ''}"><span>${d.getDate()}</span><em>${dots}</em></button>`;
   }
-  return `<div class="cal-wd">${names.map((n) => `<span>${esc(n)}</span>`).join('')}</div><div class="cal-grid">${cells}</div>`;
+  return `<div class="cal-wd">${names.map((x) => `<span>${esc(x)}</span>`).join('')}</div><div class="cal-grid">${cells}</div>`;
 }
 
 function dayLabel(d) {
   const today = sod(new Date());
   const diff = Math.round((d - today) / DAY);
   const rel = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : diff === -1 ? 'Yesterday' : '';
-  return rel ? `<b>${rel}</b> · ${esc(fmtDay(d))}` : `<b>${esc(d.toLocaleDateString([], { weekday: 'long' }))}</b> · ${esc(d.toLocaleDateString([], { month: 'short', day: 'numeric' }))}`;
+  return `<span class="dn">${d.getDate()}</span>${rel ? `<b>${rel}</b>` : `<b>${esc(d.toLocaleDateString([], { weekday: 'long' }))}</b>`}<span class="dm">${esc(d.toLocaleDateString([], { month: 'short' }))}</span>`;
 }
 
 function agendaHtml(evs) {
-  RL = [];
   const now = Date.now();
   let html = '';
   for (let i = 0; i < 14; i++) {
-    const d = addDays(SEL, i);
+    const d = addDays(SEL, i), k = dateKey(d);
     const list = onDay(evs, d).sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start));
-    if (!list.length && i > 0) continue;
+    const todos = K.todos.filter((t) => live(t) && t.when === k).sort(byOrder);
+    const dues = K.todos.filter((t) => !t.done && t.deadline === k && t.when !== k);
+    if (!list.length && !todos.length && !dues.length && i > 0) continue;
     html += `<div class="cal-day ${sameDay(d, new Date()) ? 'is-today' : ''}">${dayLabel(d)}</div>`;
-    if (!list.length) { html += '<div class="cal-none">No events</div>'; continue; }
+    if (!list.length && !todos.length && !dues.length) { html += '<div class="cal-none">Nothing scheduled</div>'; continue; }
     const ds = d.getTime(), de = addDays(d, 1).getTime();
     for (const e of list) {
       const idx = RL.push(e) - 1;
@@ -314,18 +643,303 @@ function agendaHtml(evs) {
       if (e.allDay || (e.start <= ds && e.end >= de)) t = '<b>All day</b>';
       else if (e.start < ds) t = `<b>Until</b><span>${esc(fmtTime(e.end))}</span>`;
       else t = `<b>${esc(fmtTime(e.start))}</b><span>${esc(e.end < de ? fmtTime(e.end) : '→')}</span>`;
-      const past = e.end <= now, live = !e.allDay && e.start <= now && e.end > now;
+      const past = e.end <= now, isLive = !e.allDay && e.start <= now && e.end > now;
       const sub = [e.location && !v ? `${svg(IC.pin)}${esc(e.location)}` : '', esc(e.calTitle), e.recurring ? svg(IC.rep) : ''].filter(Boolean).join('<i class="dotsep"></i>');
-      html += `<div class="cal-ev ${past ? 'past' : ''} ${live ? 'live' : ''} ${e.canceled ? 'canceled' : ''}" data-ev="${idx}" style="--c:${esc(e.color)}">
+      html += `<div class="cal-ev ${past ? 'past' : ''} ${isLive ? 'live' : ''} ${e.canceled ? 'canceled' : ''}" data-ev="${idx}" style="--c:${esc(e.color)}">
         <div class="cal-t">${t}</div>
-        <div class="cal-b"><div class="cal-et">${esc(e.title || '(No title)')}${live ? '<span class="cal-now">Now</span>' : ''}</div><div class="cal-es">${sub}</div></div>
+        <div class="cal-b"><div class="cal-et">${esc(e.title || '(No title)')}${isLive ? '<span class="cal-now">Now</span>' : ''}</div><div class="cal-es">${sub}</div></div>
         ${v && !past ? `<button class="cal-join" data-join="${idx}" title="Join ${esc(v.name)}">${svg(IC.video)}${esc(v.name)}</button>` : ''}
       </div>`;
     }
+    if (todos.length || dues.length) html += `<div class="cl-list">${todos.map((t) => todoHtml(t, { inDay: true })).join('')}${dues.map((t) => todoHtml(t, { dueDay: true })).join('')}</div>`;
   }
-  return html || '<div class="cal-none">No events in the next two weeks.</div>';
+  return html || '<div class="cal-none">Nothing in the next two weeks.</div>';
 }
 
+function accessHtml() {
+  if (STATUS === 'notDetermined') {
+    return `<div class="empty cal-empty"><div class="cal-big">${svg(IC.cals)}</div>
+      <b>See your calendars here</b><br>BeSide reads the calendars on this Mac, including iCloud, Google and Exchange accounts added in System Settings › Internet Accounts.
+      <div><button class="btn primary" data-cl="allow">Allow calendar access</button></div></div>`;
+  }
+  return '';
+}
+
+// ── one to-do ──
+function whenPill(t, o) {
+  const tk = todayKey();
+  if (o.inToday || o.inDay) return isDateKey(t.when) && t.when < tk && !t.done ? `<span class="pill late">${esc(shortDate(t.when))}</span>` : '';
+  if (t.when === 'someday' && K.view !== 'someday') return '<span class="pill">Someday</span>';
+  if (isDateKey(t.when)) return t.when <= tk ? `<span class="pill star" title="Today">${svg(IC[t.evening ? 'evening' : 'today'])}</span>` : `<span class="pill">${esc(shortDate(t.when))}</span>`;
+  return '';
+}
+function deadlinePill(t) {
+  if (!t.deadline) return '';
+  const days = Math.round((fromKey(t.deadline) - sod(new Date())) / DAY);
+  const txt = days < 0 ? `${-days}d overdue` : days === 0 ? 'Due today' : days === 1 ? 'Due tomorrow' : days < 7 ? `${days} days left` : shortDate(t.deadline);
+  return `<span class="due ${days <= 1 && !t.done ? 'soon' : ''}">${svg(IC.flag)}${esc(txt)}</span>`;
+}
+
+function todoHtml(t, o = {}) {
+  if (EXP === t.id) return expandedHtml(t);
+  const p = t.project && projById(t.project);
+  const meta = [
+    whenPill(t, o),
+    (t.tags || []).map((g) => `<span class="tagp">${esc(g)}</span>`).join(''),
+    t.notes ? `<span class="mi" title="Has notes">${svg(IC.notes)}</span>` : '',
+    t.check && t.check.length ? `<span class="mi">${svg(IC.check)}${t.check.filter((c) => c.done).length}/${t.check.length}</span>` : '',
+    t.reminder && !t.done ? `<span class="mi rem" title="Reminder ${esc(new Date(t.reminder).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}">${svg(IC.bell)}${esc(fmtTime(t.reminder))}</span>` : '',
+    deadlinePill(t),
+  ].join('');
+  const sub = (!o.hideProject && p ? `<span class="tp">${esc(p.title)}</span>` : '') + (o.showList ? `<span class="tp">${esc((LISTS.find((l) => l[0] === listOf(t, todayKey())) || [, ''])[1])}</span>` : '') + (o.dueDay ? '<span class="tp">Deadline</span>' : '');
+  return `<div class="td ${t.done ? 'done' : ''} ${CUR === t.id ? 'cur' : ''}" data-todo="${t.id}">
+    <button class="td-box ${t.done ? 'on' : ''}" data-tick="${t.id}" aria-label="${t.done ? 'Mark not done' : 'Complete'}">${t.done ? svg(IC.tick) : ''}</button>
+    <div class="td-main"><div class="td-t">${t.title ? esc(t.title) : '<span class="ph">New To-Do</span>'}</div>${sub ? `<div class="td-sub">${sub}</div>` : ''}</div>
+    <div class="td-meta">${meta}</div></div>`;
+}
+
+function expandedHtml(t) {
+  const chips = [
+    isDateKey(t.when) || t.when === 'someday' || t.when === 'anytime'
+      ? `<button class="chip on" data-pick="when">${t.when === 'someday' ? svg(IC.someday) + 'Someday' : t.when === 'anytime' ? svg(IC.anytime) + 'Anytime' : t.when <= todayKey() ? svg(IC[t.evening ? 'evening' : 'today']) + (t.evening ? 'This Evening' : 'Today') : svg(IC.upcoming) + esc(fmtDay(fromKey(t.when)))}</button>` : '',
+    t.reminder ? `<button class="chip on" data-pick="remind">${svg(IC.bell)}${esc(new Date(t.reminder).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</button>` : '',
+    t.deadline ? `<button class="chip on due" data-pick="deadline">${svg(IC.flag)}Deadline ${esc(shortDate(t.deadline))}</button>` : '',
+    ...(t.tags || []).map((g) => `<button class="chip tagc" data-untag="${esc(g)}" title="Remove tag">${esc(g)} ×</button>`),
+  ].join('');
+  return `<div class="td exp" data-todo="${t.id}">
+    <div class="td-row"><button class="td-box ${t.done ? 'on' : ''}" data-tick="${t.id}">${t.done ? svg(IC.tick) : ''}</button>
+      <input class="td-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do" autocomplete="off"></div>
+    <textarea class="td-notes" data-f="notes" placeholder="Notes" rows="1">${esc(t.notes || '')}</textarea>
+    ${t.check.length ? `<div class="td-check">${t.check.map((c, i) => `<div class="ck ${c.done ? 'on' : ''}"><button class="ck-b" data-ck="${i}">${c.done ? svg(IC.tick) : ''}</button><input data-cki="${i}" value="${esc(c.t)}" placeholder="Item"></div>`).join('')}</div>` : ''}
+    <div class="td-bar"><div class="td-chips">${chips}</div>
+      <div class="td-tools">
+        <button class="ib" data-pick="when" title="When">${svg(IC.upcoming)}</button>
+        <button class="ib" data-pick="tags" title="Tags">${svg(IC.tag)}</button>
+        <button class="ib" data-pick="check" title="Checklist">${svg(IC.check)}</button>
+        <button class="ib" data-pick="deadline" title="Deadline">${svg(IC.flag)}</button>
+        <button class="ib" data-pick="remind" title="Reminder">${svg(IC.bell)}</button>
+        <button class="ib" data-pick="move" title="Move to project">${svg(IC.move)}</button>
+        <button class="ib" data-pick="delete" title="Delete">${svg(IC.trash)}</button>
+      </div></div></div>`;
+}
+
+function autoGrow(card) {
+  card.querySelectorAll('textarea').forEach((ta) => { ta.style.height = '0px'; ta.style.height = Math.max(20, ta.scrollHeight) + 'px'; });
+}
+
+// ───────────────────────── pickers ─────────────────────────
+function pickDate(heading, initial, done) {
+  const ov = document.createElement('div');
+  ov.className = 'overlay';
+  ov.innerHTML = `<div class="sheet"><div class="sh-h">${esc(heading)}</div>
+    <input class="sh-title" type="date" value="${esc(initial || todayKey())}">
+    <div class="sheet-b"><span class="hint">or type: “next fri”, “dec 20”</span><button class="btn" data-x="cancel">Cancel</button><button class="btn primary" data-x="ok">Set</button></div></div>`;
+  document.body.appendChild(ov);
+  const inp = ov.querySelector('input');
+  inp.focus();
+  const close = (ok) => { ov.remove(); if (ok && inp.value) done(inp.value); };
+  ov.addEventListener('click', (e) => { e.stopPropagation(); const x = e.target.closest('[data-x]'); if (x) close(x.dataset.x === 'ok'); else if (e.target === ov) close(false); });
+  ov.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') close(true); if (e.key === 'Escape') close(false); });
+}
+function pickDateTime(heading, initial, done) {
+  const d = new Date(initial || Date.now() + 3600000);
+  const local = `${dateKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const ov = document.createElement('div');
+  ov.className = 'overlay';
+  ov.innerHTML = `<div class="sheet"><div class="sh-h">${esc(heading)}</div><input class="sh-title" type="datetime-local" value="${local}">
+    <div class="sheet-b"><span class="hint"></span><button class="btn" data-x="cancel">Cancel</button><button class="btn primary" data-x="ok">Set</button></div></div>`;
+  document.body.appendChild(ov);
+  const inp = ov.querySelector('input');
+  inp.focus();
+  const close = (ok) => { ov.remove(); if (ok && inp.value) done(new Date(inp.value).getTime()); };
+  ov.addEventListener('click', (e) => { e.stopPropagation(); const x = e.target.closest('[data-x]'); if (x) close(x.dataset.x === 'ok'); else if (e.target === ov) close(false); });
+  ov.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') close(true); if (e.key === 'Escape') close(false); });
+}
+
+function nextWeekday(dow) { const t = sod(new Date()); let diff = (dow - t.getDay() + 7) % 7; if (diff === 0) diff = 7; return addDays(t, diff); }
+
+function whenMenu(t, anchor, after = renderMain) {
+  const set = (w, eve = false) => { t.when = w; t.evening = eve; if (w === null || w === 'someday' || w === 'anytime') { /* keep reminder only with a date */ } save(); after(); };
+  showMenu(anchor, [
+    { header: 'When' },
+    { label: 'Today', hint: '⌘T', checked: t.when === todayKey() && !t.evening, run: () => set(todayKey()) },
+    { label: 'This Evening', hint: '⌘E', checked: t.when === todayKey() && t.evening, run: () => set(todayKey(), true) },
+    { label: 'Tomorrow', run: () => set(dateKey(addDays(sod(new Date()), 1))) },
+    { label: 'This Weekend', run: () => set(dateKey(nextWeekday(6))) },
+    { label: 'Next Week', run: () => set(dateKey(nextWeekday(1))) },
+    { label: 'Pick a date…', run: () => pickDate('When', isDateKey(t.when) ? t.when : null, (k) => set(k)) },
+    '-',
+    { label: 'Anytime', checked: t.when === 'anytime', run: () => set('anytime') },
+    { label: 'Someday', hint: '⌘O', checked: t.when === 'someday', run: () => set('someday') },
+    t.when ? { label: 'Clear (back to Inbox)', run: () => set(null) } : null,
+  ].filter(Boolean));
+}
+
+function deadlineMenu(t, anchor) {
+  const set = (k) => { t.deadline = k; save(); renderMain(); };
+  showMenu(anchor, [
+    { header: 'Deadline' },
+    { label: 'Today', run: () => set(todayKey()) },
+    { label: 'Tomorrow', run: () => set(dateKey(addDays(sod(new Date()), 1))) },
+    { label: 'Friday', run: () => set(dateKey(nextWeekday(5))) },
+    { label: 'In a week', run: () => set(dateKey(addDays(sod(new Date()), 7))) },
+    { label: 'Pick a date…', run: () => pickDate('Deadline', t.deadline, set) },
+    t.deadline ? '-' : null,
+    t.deadline ? { label: 'Remove deadline', run: () => set(null) } : null,
+  ].filter(Boolean));
+}
+
+function remindMenu(t, anchor) {
+  const base = isDateKey(t.when) ? fromKey(t.when) : sod(new Date());
+  const at = (d, h, m = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime();
+  const set = (ms) => { t.reminder = ms; if (ms && !isDateKey(t.when)) t.when = dateKey(new Date(ms)); setReminder(t); save(); renderMain(); };
+  const opts = [
+    { label: 'In 1 hour', run: () => set(Date.now() + 3600000) },
+    { label: `${isDateKey(t.when) && t.when !== todayKey() ? fmtDay(base) : 'Today'} 9:00 AM`, run: () => set(at(base, 9)) },
+    { label: `${isDateKey(t.when) && t.when !== todayKey() ? fmtDay(base) : 'Tonight'} 7:00 PM`, run: () => set(at(base, 19)) },
+    { label: 'Tomorrow 9:00 AM', run: () => set(at(addDays(sod(new Date()), 1), 9)) },
+    { label: 'Pick a time…', run: () => pickDateTime('Remind me', t.reminder, set) },
+  ];
+  showMenu(anchor, [{ header: 'Reminder' }, ...opts, t.reminder ? '-' : null, t.reminder ? { label: 'Remove reminder', run: () => set(null) } : null].filter(Boolean));
+}
+
+function tagsMenu(t, anchor) {
+  const tags = allTags();
+  showMenu(anchor, [
+    { header: 'Tags' },
+    ...tags.map((g) => ({ label: g, checked: (t.tags || []).includes(g), run: () => {
+      t.tags = (t.tags || []).includes(g) ? t.tags.filter((x) => x !== g) : [...(t.tags || []), g]; save(); renderMain();
+    } })),
+    tags.length ? '-' : null,
+    { label: 'New tag…', run: () => {
+      const g = (window.prompt('New tag') || '').trim().replace(/^#/, '');
+      if (g) { t.tags = [...new Set([...(t.tags || []), g])]; save(); renderMain(); }
+    } },
+  ].filter(Boolean));
+}
+
+function moveMenu(t, anchor) {
+  const items = [{ header: 'Move to' }, { label: 'Inbox', checked: !t.project && !t.area, run: () => { t.project = null; t.heading = null; t.area = null; save(); renderMain(); } }];
+  for (const a of K.areas) items.push({ label: a.title, checked: t.area === a.id && !t.project, run: () => { t.area = a.id; t.project = null; t.heading = null; save(); renderMain(); } });
+  for (const p of K.projects.filter((x) => !x.done)) {
+    items.push({ label: `  ${p.title || 'New project'}`, checked: t.project === p.id && !t.heading, run: () => { t.project = p.id; t.heading = null; t.area = null; save(); renderMain(); } });
+    for (const h of p.headings || []) items.push({ label: `      ${h.title}`, checked: t.heading === h.id, run: () => { t.project = p.id; t.heading = h.id; t.area = null; save(); renderMain(); } });
+  }
+  showMenu(anchor, items);
+}
+
+function plusMenu(anchor) {
+  const v = K.view, p = v.startsWith('p:') ? projById(v.slice(2)) : null;
+  showMenu(anchor, [
+    { label: 'New To-Do', hint: '⌘N', run: () => addTodo() },
+    p ? { label: 'New Heading', run: () => { p.headings = p.headings || []; p.headings.push({ id: uid(), title: window.prompt('Heading') || 'New heading' }); save(); renderMain(); } } : null,
+    '-',
+    { label: 'New Project', run: newProject },
+    { label: 'New Area', run: newArea },
+  ].filter(Boolean));
+}
+
+function newProject() {
+  const title = (window.prompt('New project') || '').trim();
+  if (!title) return;
+  const area = K.view.startsWith('a:') ? K.view.slice(2) : null;
+  const p = { id: uid(), title, notes: '', area, headings: [], when: null, deadline: null, done: false, doneAt: null, order: K.projects.length, created: Date.now() };
+  K.projects.push(p);
+  go('p:' + p.id);
+}
+function newArea() {
+  const title = (window.prompt('New area (e.g. Ward, Research, Personal)') || '').trim();
+  if (!title) return;
+  const a = { id: uid(), title, order: K.areas.length };
+  K.areas.push(a);
+  go('a:' + a.id);
+}
+
+function listMenu(anchor) {
+  const v = K.view;
+  if (v.startsWith('p:')) {
+    const p = projById(v.slice(2));
+    if (!p) return;
+    showMenu(anchor, [
+      { label: 'Rename…', run: () => { const x = window.prompt('Project name', p.title); if (x != null) { p.title = x.trim() || p.title; save(); render(); } } },
+      { label: 'Add heading', run: () => { p.headings = p.headings || []; p.headings.push({ id: uid(), title: window.prompt('Heading') || 'New heading' }); save(); renderMain(); } },
+      { label: 'Deadline…', run: () => pickDate('Project deadline', p.deadline, (k) => { p.deadline = k; save(); renderMain(); }) },
+      { header: 'Area' },
+      { label: 'No area', checked: !p.area, run: () => { p.area = null; save(); renderMain(); } },
+      ...K.areas.map((a) => ({ label: a.title, checked: p.area === a.id, run: () => { p.area = a.id; save(); renderMain(); } })),
+      '-',
+      { label: p.done ? 'Reopen project' : 'Complete project', run: () => {
+        p.done = !p.done; p.doneAt = p.done ? Date.now() : null;
+        if (p.done) K.todos.filter((t) => t.project === p.id && !t.done).forEach((t) => { t.done = true; t.doneAt = Date.now(); native({ type: 'unremind', id: t.id }); });
+        save(); render();
+      } },
+      { label: 'Delete project…', danger: true, run: () => {
+        if (!window.confirm(`Delete “${p.title}” and its ${projStats(p).total} to-dos?`)) return;
+        K.todos.filter((t) => t.project === p.id).forEach((t) => native({ type: 'unremind', id: t.id }));
+        K.todos = K.todos.filter((t) => t.project !== p.id);
+        K.projects = K.projects.filter((x) => x !== p);
+        go('home');
+      } },
+    ]);
+  } else if (v.startsWith('a:')) {
+    const a = areaById(v.slice(2));
+    if (!a) return;
+    showMenu(anchor, [
+      { label: 'Rename…', run: () => { const x = window.prompt('Area name', a.title); if (x) { a.title = x.trim(); save(); render(); } } },
+      { label: 'New project here', run: newProject },
+      '-',
+      { label: 'Delete area…', danger: true, run: () => {
+        if (!window.confirm(`Delete the area “${a.title}”? Its projects and to-dos are kept.`)) return;
+        K.projects.forEach((p) => { if (p.area === a.id) p.area = null; });
+        K.todos.forEach((t) => { if (t.area === a.id) t.area = null; });
+        K.areas = K.areas.filter((x) => x !== a);
+        go('home');
+      } },
+    ]);
+  }
+}
+
+function headingMenu(p, h, anchor) {
+  showMenu(anchor, [
+    { label: 'Rename…', run: () => { const x = window.prompt('Heading', h.title); if (x != null) { h.title = x.trim() || h.title; save(); renderMain(); } } },
+    { label: 'Add to-do here', run: () => addTodo({ project: p.id, heading: h.id }) },
+    { label: 'Complete all', run: () => { K.todos.filter((t) => t.heading === h.id && !t.done).forEach((t) => { t.done = true; t.doneAt = Date.now(); native({ type: 'unremind', id: t.id }); }); save(); renderMain(); } },
+    '-',
+    { label: 'Delete heading (keep to-dos)', danger: true, run: () => {
+      K.todos.forEach((t) => { if (t.heading === h.id) t.heading = null; });
+      p.headings = p.headings.filter((x) => x !== h); save(); renderMain();
+    } },
+  ]);
+}
+
+function calendarsMenu(anchor) {
+  const editable = CALS.filter((c) => c.editable);
+  const cur = K.defaultCal || DEFAULT_ID;
+  let src = '';
+  const show = [];
+  for (const c of CALS) {
+    if (c.source !== src) { show.push({ header: c.source }); src = c.source; }
+    show.push({ label: c.title, checked: !K.hidden.includes(c.id), run: () => {
+      K.hidden = K.hidden.includes(c.id) ? K.hidden.filter((x) => x !== c.id) : [...K.hidden, c.id];
+      save(); renderMain();
+    } });
+  }
+  const items = [
+    { label: 'Show calendar events in Today', checked: K.showEvents, run: () => { K.showEvents = !K.showEvents; save(); renderMain(); } },
+  ];
+  if (STATUS === 'full') {
+    items.push('-', ...show, '-', { header: 'New events go to' },
+      ...editable.map((c) => ({ label: `${c.title}  (${c.source})`, checked: c.id === cur, run: () => { K.defaultCal = c.id; save(); preview(); } })),
+      '-', { header: 'Alert for new timed events' },
+      ...[[-1, 'None'], [0, 'At start'], [5, '5 minutes before'], [10, '10 minutes before'], [30, '30 minutes before'], [60, '1 hour before']]
+        .map(([m, l]) => ({ label: l, checked: K.alert === m, run: () => { K.alert = m; save(); } })),
+      '-', { label: 'Open Calendar app', run: () => native({ type: 'calOpen', id: '', start: SEL.getTime() }) });
+  } else if (STATUS === 'notDetermined') items.push({ label: 'Allow calendar access…', run: () => native({ type: 'calRequest' }).then(checkAccess) });
+  else if (STATUS) items.push({ label: 'Calendar access is off — open Privacy Settings', run: () => native({ type: 'calSettings' }) });
+  showMenu(anchor, items);
+}
+
+// ───────────────────────── events (calendar) ─────────────────────────
 function preview() {
   const q = $('#calq'), p = $('#calprev');
   if (!q || !p) return;
@@ -333,14 +947,12 @@ function preview() {
   if (!v) { p.hidden = true; return; }
   const r = parseQuick(v);
   const cal = CALS.find((c) => c.id === (K.defaultCal || DEFAULT_ID)) || CALS.find((c) => c.editable);
-  const when = r.allDay ? `${fmtDay(new Date(r.start))} · all day`
-    : `${fmtDay(new Date(r.start))} · ${fmtTime(r.start)}–${fmtTime(r.end)}`;
+  const when = r.allDay ? `${fmtDay(new Date(r.start))} · all day` : `${fmtDay(new Date(r.start))} · ${fmtTime(r.start)}–${fmtTime(r.end)}`;
   p.innerHTML = `<b>${esc(r.title)}</b><span>${esc(when)}${r.location ? ` · ${esc(r.location)}` : ''}</span>${cal ? `<em style="--c:${esc(cal.color)}">${esc(cal.title)}</em>` : ''}<kbd>↵</kbd>`;
   p.hidden = false;
 }
 
-// ───────────────────────── actions ─────────────────────────
-async function addFromInput() {
+async function addEventFromInput() {
   const q = $('#calq');
   if (!q || !q.value.trim()) return;
   const r = parseQuick(q.value);
@@ -348,7 +960,6 @@ async function addFromInput() {
     cal: K.defaultCal || DEFAULT_ID, alert: r.allDay ? -1 : K.alert } });
   if (!res || !res.ok) { toast((res && res.error) || 'Could not add the event'); return; }
   q.value = '';
-  preview();
   SEL = sod(new Date(r.start));
   VIEW = new Date(SEL.getFullYear(), SEL.getMonth(), 1);
   toast(`Added to ${res.calTitle || 'Calendar'}: ${r.title}`);
@@ -368,6 +979,7 @@ function eventMenu(e, anchor) {
     { header: e.title || '(No title)' },
     { label: 'Open in Calendar', run: () => native({ type: 'calOpen', id: e.id, start: e.start }) },
     v ? { label: `Join ${v.name}`, run: () => native({ type: 'openURL', url: v.url }) } : null,
+    { label: 'Make a to-do from this', run: () => { const t = newTodo({ title: e.title, when: dateKey(new Date(e.start)), notes: [e.location, v ? v.url : ''].filter(Boolean).join('\n') }); delete t._new; save(); toast('To-do added'); renderMain(); } },
     { label: 'Copy details', run: () => { native({ type: 'copy', text: details(e) }); toast('Copied'); } },
     { label: 'Add to note', run: () => {
       const line = `- [ ] ${e.title} — ${e.allDay ? fmtDay(new Date(e.start)) : `${fmtDay(new Date(e.start))} ${fmtTime(e.start)}`}`;
@@ -382,54 +994,74 @@ function eventMenu(e, anchor) {
   ].filter(Boolean));
 }
 
-function calendarsMenu(anchor) {
-  const editable = CALS.filter((c) => c.editable);
-  const cur = K.defaultCal || DEFAULT_ID;
-  let src = '';
-  const show = [];
-  for (const c of CALS) {
-    if (c.source !== src) { show.push({ header: c.source }); src = c.source; }
-    show.push({ label: c.title, checked: !K.hidden.includes(c.id), run: () => {
-      K.hidden = K.hidden.includes(c.id) ? K.hidden.filter((x) => x !== c.id) : [...K.hidden, c.id];
-      save(); renderMain();
-    } });
-  }
-  showMenu(anchor, [
-    ...show,
-    '-', { header: 'New events go to' },
-    ...editable.map((c) => ({ label: `${c.title}  (${c.source})`, checked: c.id === cur, run: () => { K.defaultCal = c.id; save(); preview(); } })),
-    '-', { header: 'Alert for new timed events' },
-    ...[[-1, 'None'], [0, 'At start'], [5, '5 minutes before'], [10, '10 minutes before'], [30, '30 minutes before'], [60, '1 hour before']]
-      .map(([m, l]) => ({ label: l, checked: K.alert === m, run: () => { K.alert = m; save(); } })),
-    '-',
-    { label: 'Open Calendar app', run: () => native({ type: 'calOpen', id: '', start: SEL.getTime() }) },
-  ]);
+// ───────────────────────── navigation & actions ─────────────────────────
+function go(view) {
+  collapse();
+  K.view = view; FIND = ''; FINDING = false; TAGF = null; CUR = null;
+  if (view === 'upcoming' && SEL < sod(new Date())) { SEL = sod(new Date()); VIEW = new Date(SEL.getFullYear(), SEL.getMonth(), 1); }
+  save();
+  render();
+  const main = $('#main'); if (main) main.scrollTop = 0;
+  if (view === 'upcoming' || view === 'today') refresh();
+}
+
+function addTodo(ctx) {
+  collapse();
+  if (FIND) { FIND = ''; render(); }
+  const t = newTodo(ctx || contextForView());
+  EXP = t.id; CUR = t.id;
+  save();
+  renderMain();
 }
 
 function select(d) {
   SEL = sod(d);
-  if (SEL.getMonth() !== VIEW.getMonth() || SEL.getFullYear() !== VIEW.getFullYear()) {
-    VIEW = new Date(SEL.getFullYear(), SEL.getMonth(), 1);
-    render();
-  } else renderMain();
-  const main = $('#main'); if (main) main.scrollTop = 0;
+  if (SEL.getMonth() !== VIEW.getMonth() || SEL.getFullYear() !== VIEW.getFullYear()) { VIEW = new Date(SEL.getFullYear(), SEL.getMonth(), 1); render(); }
+  else renderMain();
   if (SEL.getTime() < RANGE[0] || addDays(SEL, 14).getTime() > RANGE[1] || gridStart().getTime() < RANGE[0]) refresh();
 }
 
+function visibleTodoIds() { return [...document.querySelectorAll('#main .td[data-todo]')].map((el) => el.dataset.todo); }
+
 function click(e) {
   const t = e.target;
+  if (EXP && !t.closest('.td.exp') && !t.closest('#menu') && !t.closest('.overlay')) { collapse(); renderMain(); if (!t.closest('[data-cl],[data-view],[data-todo],[data-day]')) return; }
+  const vw = t.closest('[data-view]');
+  if (vw) { go(vw.dataset.view); return; }
+  const tf = t.closest('[data-tagf]');
+  if (tf) { TAGF = tf.dataset.tagf || null; renderMain(); return; }
+  const tick = t.closest('[data-tick]');
+  if (tick) { const td = todoById(tick.dataset.tick); if (td) complete(td); return; }
+  const ck = t.closest('[data-ck]');
+  if (ck) { const td = todoById(EXP); if (td) { const c = td.check[+ck.dataset.ck]; c.done = !c.done; save(); renderMain(); } return; }
+  const pk = t.closest('[data-pick]');
+  if (pk) { pick(pk.dataset.pick, pk); return; }
+  const ut = t.closest('[data-untag]');
+  if (ut) { const td = todoById(EXP); if (td) { td.tags = td.tags.filter((g) => g !== ut.dataset.untag); save(); renderMain(); } return; }
+  const hm = t.closest('[data-hmenu]');
+  if (hm) { const p = projById(K.view.slice(2)); const h = p && (p.headings || []).find((x) => x.id === hm.dataset.hmenu); if (h) headingMenu(p, h, hm); return; }
+  const ah = t.closest('[data-addh]');
+  if (ah) { addTodo({ project: K.view.slice(2), heading: ah.dataset.addh }); return; }
   const a = t.closest('[data-cl]');
   if (a) {
     const k = a.dataset.cl;
-    if (k === 'prev' || k === 'next') {
+    if (k === 'home') go('home');
+    else if (k === 'plus') { if (e.altKey) plusMenu(a); else addTodo(); }
+    else if (k === 'find') { FINDING = true; render(); const q = $('#clfind'); if (q) q.focus(); }
+    else if (k === 'cals') calendarsMenu(a);
+    else if (k === 'listmenu') listMenu(a);
+    else if (k === 'rename' && e.detail >= 2) listMenu(a);
+    else if (k === 'newproj') newProject();
+    else if (k === 'newarea') newArea();
+    else if (k === 'pnotes') {
+      const p = projById(K.view.slice(2));
+      if (p) { const x = window.prompt('Project notes', p.notes || ''); if (x != null) { p.notes = x; save(); renderMain(); } }
+    } else if (k === 'prev' || k === 'next') {
       VIEW = new Date(VIEW.getFullYear(), VIEW.getMonth() + (k === 'next' ? 1 : -1), 1);
       SEL = sameDay(VIEW, new Date(new Date().getFullYear(), new Date().getMonth(), 1)) ? sod(new Date()) : new Date(VIEW);
       render(); refresh();
     } else if (k === 'today') select(new Date());
-    else if (k === 'cals') { if (CALS.length) calendarsMenu(a); }
     else if (k === 'allow') native({ type: 'calRequest' }).then(() => checkAccess());
-    else if (k === 'privacy') native({ type: 'calSettings' });
-    else if (k === 'recheck') checkAccess();
     return;
   }
   const d = t.closest('[data-day]');
@@ -442,27 +1074,120 @@ function click(e) {
     if (!item) return;
     if (e.detail >= 2) native({ type: 'calOpen', id: item.id, start: item.start });
     else eventMenu(item, { clientX: e.clientX, clientY: e.clientY });
+    return;
+  }
+  const row = t.closest('.td[data-todo]');
+  if (row && !row.classList.contains('exp')) {
+    const id = row.dataset.todo;
+    if (e.detail >= 2 || CUR === id) EXP = id; // click selects; a second click (or double-click) opens it
+    CUR = id;
+    renderMain();
   }
 }
 
+function pick(kind, anchor) {
+  const t = todoById(EXP || CUR);
+  if (!t) return;
+  if (kind === 'when') whenMenu(t, anchor);
+  else if (kind === 'deadline') deadlineMenu(t, anchor);
+  else if (kind === 'remind') remindMenu(t, anchor);
+  else if (kind === 'tags') tagsMenu(t, anchor);
+  else if (kind === 'move') moveMenu(t, anchor);
+  else if (kind === 'check') { t.check.push({ id: uid(), t: '', done: false }); save(); renderMain(); const ins = document.querySelectorAll('[data-cki]'); if (ins.length) ins[ins.length - 1].focus(); }
+  else if (kind === 'delete') removeTodo(t);
+}
+
+function onInput(e) {
+  if (!document.body.classList.contains('cal')) return;
+  const el = e.target;
+  if (el.id === 'calq') { preview(); return; }
+  if (el.id === 'clfind') { FIND = el.value; renderMain(); return; }
+  const t = todoById(EXP);
+  if (!t) return;
+  if (el.dataset.f) { t[el.dataset.f] = el.value; save(); if (el.tagName === 'TEXTAREA') { el.style.height = '0px'; el.style.height = el.scrollHeight + 'px'; } }
+  else if (el.dataset.cki != null) { const c = t.check[+el.dataset.cki]; if (c) { c.t = el.value; save(); } }
+}
+
 function key(e) {
-  const inInput = e.target && e.target.id === 'calq';
-  if (inInput) {
-    if (e.key === 'Enter') { e.preventDefault(); addFromInput(); }
-    else if (e.key === 'Escape') { e.preventDefault(); if (e.target.value) { e.target.value = ''; preview(); } else e.target.blur(); }
+  const tgt = e.target, tag = tgt && tgt.tagName;
+  const typing = tag === 'INPUT' || tag === 'TEXTAREA';
+  if (tgt && tgt.id === 'calq') {
+    if (e.key === 'Enter') { e.preventDefault(); addEventFromInput(); }
+    else if (e.key === 'Escape') { e.preventDefault(); if (tgt.value) { tgt.value = ''; preview(); } else tgt.blur(); }
     return;
   }
-  if (e.metaKey && e.key.toLowerCase() === 'n') { e.preventDefault(); const q = $('#calq'); if (q) q.focus(); return; }
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.key;
-  if (k === 'Escape') { if (!$('#menu').hidden) window.SPX.hideMenu(); else native({ type: 'hide' }); return; }
-  if (STATUS !== 'full') return;
-  if (k === 't' || k === 'T') { e.preventDefault(); select(new Date()); }
-  else if (k === 'n' || k === 'N') { e.preventDefault(); const q = $('#calq'); if (q) q.focus(); }
-  else if (k === 'ArrowLeft') { e.preventDefault(); select(addDays(SEL, -1)); }
-  else if (k === 'ArrowRight') { e.preventDefault(); select(addDays(SEL, 1)); }
-  else if (k === 'ArrowUp') { e.preventDefault(); select(addDays(SEL, -7)); }
-  else if (k === 'ArrowDown') { e.preventDefault(); select(addDays(SEL, 7)); }
+  if (tgt && tgt.id === 'clfind') {
+    if (e.key === 'Escape') { e.preventDefault(); FIND = ''; FINDING = false; render(); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const first = document.querySelector('#main [data-view], #main .td[data-todo]');
+      if (first && first.dataset.view) go(first.dataset.view);
+      else if (first) { const id = first.dataset.todo, td = todoById(id); if (td) { go(viewFor(td)); EXP = id; CUR = id; renderMain(); } }
+      return;
+    }
+    return;
+  }
+  if (tgt && tgt.dataset && tgt.dataset.cki != null) { // checklist items: Enter adds the next, Backspace on empty removes
+    const t = todoById(EXP), i = +tgt.dataset.cki;
+    if (e.key === 'Enter') { e.preventDefault(); t.check.splice(i + 1, 0, { id: uid(), t: '', done: false }); save(); renderMain(); const ins = document.querySelectorAll('[data-cki]'); if (ins[i + 1]) ins[i + 1].focus(); return; }
+    if (e.key === 'Backspace' && !tgt.value) { e.preventDefault(); t.check.splice(i, 1); save(); renderMain(); const ins = document.querySelectorAll('[data-cki]'); if (ins[i - 1]) ins[i - 1].focus(); return; }
+  }
+  if (EXP && tgt && tgt.dataset && tgt.dataset.f === 'title' && e.key === 'Enter') { e.preventDefault(); collapse(); renderMain(); return; }
+  if (e.key === 'Escape') {
+    if (!$('#menu').hidden) { window.SPX.hideMenu(); return; }
+    if (EXP) { e.preventDefault(); collapse(); renderMain(); return; }
+    if (TAGF) { TAGF = null; renderMain(); return; }
+    if (K.view !== 'home') { go('home'); return; }
+    native({ type: 'hide' }); return;
+  }
+  const cur = todoById(EXP || CUR);
+  if (e.metaKey && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === 'n') { e.preventDefault(); addTodo(); return; }
+    if (k === 'f') { e.preventDefault(); FINDING = true; render(); const q = $('#clfind'); if (q) q.focus(); return; }
+    if (cur && k === 'k') { e.preventDefault(); complete(cur); return; }
+    if (cur && k === 't') { e.preventDefault(); cur.when = todayKey(); cur.evening = false; save(); renderMain(); toast('Today'); return; }
+    if (cur && k === 'e') { e.preventDefault(); cur.when = todayKey(); cur.evening = true; save(); renderMain(); toast('This Evening'); return; }
+    if (cur && k === 'o') { e.preventDefault(); cur.when = 'someday'; save(); renderMain(); toast('Someday'); return; }
+    if (cur && !typing && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); removeTodo(cur); return; }
+    if (cur && !typing && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); reorder(cur, e.key === 'ArrowUp' ? -1 : 1); return; }
+  }
+  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const ids = visibleTodoIds();
+    if (!ids.length) return;
+    e.preventDefault();
+    const i = ids.indexOf(CUR);
+    CUR = ids[Math.max(0, Math.min(ids.length - 1, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    renderMain();
+    const el = document.querySelector(`.td[data-todo="${CUR}"]`); if (el) el.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (e.key === 'Enter' && CUR) { e.preventDefault(); EXP = CUR; renderMain(); return; }
+  if (e.key === ' ' && cur) { e.preventDefault(); complete(cur); return; }
+  if (/^[1-6]$/.test(e.key)) { e.preventDefault(); go(LISTS[+e.key - 1][0]); return; }
+  if (K.view === 'upcoming') {
+    if (e.key === 't' || e.key === 'T') { e.preventDefault(); select(new Date()); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); select(addDays(SEL, -1)); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); select(addDays(SEL, 1)); }
+  }
+}
+
+function reorder(t, dir) {
+  const ids = visibleTodoIds();
+  const i = ids.indexOf(t.id), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  const other = todoById(ids[j]);
+  const a = t.order ?? 0, b = other.order ?? 0;
+  t.order = b; other.order = a === b ? b - dir : a;
+  save(); renderMain();
+}
+
+/** The list where a to-do lives, to jump there from Quick Find or a reminder. */
+function viewFor(t) {
+  if (t.project) return 'p:' + t.project;
+  const l = listOf(t, todayKey());
+  return l;
 }
 
 window.CAL = {
@@ -470,7 +1195,8 @@ window.CAL = {
   render() { render(); checkAccess(); },
   onShow() { checkAccess(); },
   changed() { CALS = []; refresh(); },
-  flush() { clearTimeout(saveT); if (K) native({ type: 'save', name: 'cal', data: JSON.stringify(K) }); },
-  parseQuick,
+  flush() { collapse(); clearTimeout(saveT); if (K) native({ type: 'save', name: 'cal', data: JSON.stringify(K) }); },
+  openTodo(id) { const t = todoById(id); if (!t) return; K.view = viewFor(t); FIND = ''; EXP = id; CUR = id; render(); },
+  parseQuick, parseTodo,
 };
 })();

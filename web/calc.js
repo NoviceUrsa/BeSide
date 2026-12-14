@@ -44,7 +44,7 @@ function scoreResult(d, v, tiers, extra = {}) {
   const t = tiers.find(([max]) => s <= max) || tiers[tiers.length - 1];
   const note = left ? `${left} item${left > 1 ? 's' : ''} not answered yet · ${t[1]}` : t[1];
   return { big: f(s, 1), unit: 'points', label: d.name, note, tone: left ? '' : t[2], rows: extra.rows || [],
-    chart: `${d.short || d.name} ${f(s, 1)} — ${t[1].split(' — ')[0]}` };
+    chart: `${d.short || d.name} ${f(s, 1)} — ${t[1].split(' — ')[0]}`, tiers };
 }
 
 // ───────────────────────── calculators ─────────────────────────
@@ -695,12 +695,49 @@ const CALCS = [
 ];
 const byId = Object.fromEntries(CALCS.map((c) => [c.id, c]));
 
+// ── Notes `::` commands: run a calculator inline, e.g. "::cca 2.05 28" → "cCa 2.38 mmol/L …". SI units. ──
+const quickable = (c) => c.inputs.length > 0 && c.inputs.every((i) => i.t === 'num' || i.t === 'seg') && c.inputs.some((i) => i.t === 'num');
+const siUnit = (u) => (UG[u] ? UG[u][0][0] : u && u !== 'fraction' ? u : '');
+const usageOf = (c) => c.inputs.map((i) => (i.t === 'seg' ? `[${i.opts.map((o) => String(o[0]).toLowerCase().replace(/\s+/g, '-')).join('|')}]`
+  : `<${i.label.replace(/\s*\(.*\)$/, '').toLowerCase()}${siUnit(i.u) ? ` ${siUnit(i.u)}` : ''}>`)).join(' ');
+function quickList() {
+  return CALCS.filter(quickable).map((c) => ({ id: c.id, name: c.name, usage: usageOf(c) }));
+}
+function quick(id, args) {
+  const c = byId[id];
+  if (!c || !quickable(c)) return { error: `No inline calculator “${id}”` };
+  const toks = String(args || '').trim().split(/[\s,]+/).filter(Boolean);
+  const v = {};
+  let k = 0;
+  for (const i of c.inputs) {
+    const t = toks[k];
+    if (i.t === 'seg') {
+      const low = t && t.toLowerCase();
+      const o = low && isNaN(parseFloat(t)) && i.opts.find((x) => String(x[0]).toLowerCase().replace(/\s+/g, '-').startsWith(low) || String(x[1]).toLowerCase() === low);
+      if (o) { v[i.id] = o[1]; k++; } else v[i.id] = i.def;
+    } else {
+      if (t === undefined) { v[i.id] = NaN; continue; } // trailing optional values may be left out
+      const x = parseFloat(t);
+      if (!isFinite(x)) return { error: `Usage: ::${id} ${usageOf(c)}` };
+      v[i.id] = x;
+      k++;
+    }
+  }
+  let r = null;
+  try { r = c.run(v, c); } catch (e) { r = null; }
+  if (!r) return { error: `Usage: ::${id} ${usageOf(c)}` };
+  return { line: r.chart || `${r.label} ${r.big} ${r.unit || ''}`.trim(), result: r };
+}
+
 if (!HAS_DOM) {
-  module.exports = { CALCS, byId, points, UG };
+  module.exports = { CALCS, byId, points, UG, quickList, quick };
   return;
 }
 
 // ───────────────────────── UI ─────────────────────────
+// Home: Finserv-style cards (a blue "last result" card, white calculator cards with soft shapes, category chips).
+// Detail: a dosage-calculator-style sheet on a deep teal stage — questions with segmented answers, a result
+// sentence with the value in teal, and a ruler gauge showing where the value sits against the reference range.
 const { $, esc, native, toast } = window.SPX;
 const CATS = [['home', 'Home'], ['pins', 'Pinned'], ['renal', 'Renal & Lytes'], ['acid', 'ABG & O₂'], ['cardio', 'Cardio & VTE'], ['icu', 'ICU & Sepsis'],
   ['gi', 'GI & Liver'], ['heme', 'Heme'], ['endo', 'Endo & Rheum'], ['body', 'Body & Rx']];
@@ -711,13 +748,29 @@ const SVG = {
   star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   note: '<path d="M5 4h10l4 4v12H5z"/><path d="M14 4v5h5M8 13h8M8 17h5"/>',
-  units: '<path d="M4 7h11M4 17h11M15 4l4 3-4 3M9 14l-4 3 4 3"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  menu: '<path d="M4 7h16M8 12h12M12 17h8"/>',
+  tick: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
 };
-// Solid blue veil over the left of every halftone so text always sits on a clean background.
-const VEIL = 'linear-gradient(90deg, rgba(36,36,196,.97) 0%, rgba(36,36,196,.9) 42%, rgba(36,36,196,.35) 68%, rgba(36,36,196,0) 86%)';
-const blueBg = (url) => `background-image:${VEIL}, url(${url})`;
 const svg = (k) => `<svg viewBox="0 0 24 24">${SVG[k]}</svg>`;
+
+// Reference bands for the ruler gauge, in the units of the big result. [upTo, tone] from min upward.
+const GAUGES = {
+  cca: { min: 1.5, max: 3.5, bands: [[2.1, 'warn'], [2.6, 'ok'], [3.5, 'warn']] },
+  ag: { min: 0, max: 40, bands: [[3, 'warn'], [12, 'ok'], [40, 'bad']] },
+  osm: { min: 250, max: 340, bands: [[275, 'warn'], [295, 'ok'], [340, 'warn']] },
+  nacorr: { min: 115, max: 165, bands: [[135, 'warn'], [145, 'ok'], [165, 'warn']] },
+  egfr: { min: 0, max: 130, bands: [[15, 'bad'], [30, 'bad'], [60, 'warn'], [90, 'ok'], [130, 'ok']] },
+  crcl: { min: 0, max: 150, bands: [[15, 'bad'], [30, 'bad'], [60, 'warn'], [150, 'ok']] },
+  abg: { min: 6.9, max: 7.7, bands: [[7.35, 'bad'], [7.45, 'ok'], [7.7, 'bad']] },
+  map: { min: 40, max: 140, bands: [[65, 'bad'], [100, 'ok'], [140, 'warn']] },
+  qtc: { min: 340, max: 560, bands: [[450, 'ok'], [500, 'warn'], [560, 'bad']] },
+  body: { min: 14, max: 40, bands: [[18.5, 'warn'], [23, 'ok'], [25, 'warn'], [40, 'bad']] },
+  anc: { min: 0, max: 10, bands: [[0.5, 'bad'], [1.5, 'warn'], [8, 'ok'], [10, 'warn']] },
+  meld: { min: 6, max: 40, bands: [[10, 'ok'], [20, 'warn'], [40, 'bad']] },
+  maddrey: { min: 0, max: 80, bands: [[32, 'ok'], [80, 'bad']] },
+  wellspe: { min: 0, max: 12.5, points: true, bands: [[1.5, 'ok'], [4, 'warn'], [6, 'warn'], [12.5, 'bad']] },
+};
 
 let K = null;
 let KQ = '';
@@ -743,54 +796,8 @@ function values(d) {
 }
 function compute(d) { try { return d.run(values(d), d) || null; } catch (e) { console.error(e); return null; } }
 
-// ── halftone textures (generated, never copied) ──
-const HT = {};
-function ecgY(x) {
-  const p = (x * 2.2) % 1;
-  if (p < 0.09) return -0.06 * Math.sin(p / 0.09 * Math.PI);
-  if (p > 0.16 && p < 0.19) return 0.07 * Math.sin((p - 0.16) / 0.03 * Math.PI);
-  if (p >= 0.19 && p < 0.25) return -0.62 * Math.sin((p - 0.19) / 0.06 * Math.PI);
-  if (p >= 0.25 && p < 0.29) return 0.15 * Math.sin((p - 0.25) / 0.04 * Math.PI);
-  if (p > 0.38 && p < 0.58) return -0.14 * Math.sin((p - 0.38) / 0.2 * Math.PI);
-  return 0;
-}
-// Fields return dot intensity 0..1. Text sits on the left, so every field fades out toward the left edge.
-const leftFade = (x, from = 0.32, span = 0.3) => Math.min(1, Math.max(0, (x - from) / span));
-const FIELDS = {
-  ecg: (x, y) => leftFade(x) * Math.exp(-(((y - (0.8 + ecgY(x) * 0.55)) / 0.06) ** 2)) + Math.max(0, 0.3 - Math.hypot(x - 0.93, y - 0.06)) * 1.3,
-  glow: (x, y) => Math.max(0, 1 - Math.hypot(x - 0.82, y - 0.12) * 1.25) ** 1.4,
-  edge: (x, y) => leftFade(x, 0.5, 0.45) ** 1.3 * (0.9 - y * 0.25),
-  bars: (x, y, o) => { const vals = o.vals; const i = Math.min(vals.length - 1, Math.floor(x * vals.length)); const top = 1 - vals[i]; return leftFade(x, 0.05, 0.35) * (y > top ? 0.9 - (y - top) * 0.4 : Math.max(0, 0.15 - (top - y))); },
-};
-function halftone(kind, w, h, opts = {}) {
-  const key = `${kind}|${w}|${h}|${opts.seed || 0}`;
-  if (HT[key]) return HT[key];
-  const dpr = 2, c = document.createElement('canvas');
-  c.width = w * dpr; c.height = h * dpr;
-  const g = c.getContext('2d');
-  g.scale(dpr, dpr);
-  let s = (opts.seed || 7) * 7919 + 13;
-  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  const step = opts.step || 5, ang = Math.PI / 4, ca = Math.cos(ang), sa = Math.sin(ang), R = Math.hypot(w, h);
-  g.fillStyle = opts.ink || 'rgba(255,255,255,0.86)';
-  for (let u = -R; u < R; u += step) {
-    for (let t = -R; t < R; t += step) {
-      const x = u * ca - t * sa + w / 2, y = u * sa + t * ca + h / 2;
-      if (x < -step || y < -step || x > w + step || y > h + step) continue;
-      const I = FIELDS[kind](x / w, y / h, opts) + (rnd() - 0.5) * 0.16;
-      if (I <= 0.05) continue;
-      g.beginPath();
-      g.arc(x, y, step * 0.58 * Math.sqrt(Math.min(1, I)), 0, 6.2832);
-      g.fill();
-    }
-  }
-  for (let i = 0; i < (w * h) / 40; i++) { // photocopy grain
-    g.fillStyle = rnd() < 0.55 ? 'rgba(255,255,255,0.28)' : 'rgba(8,8,70,0.35)';
-    g.fillRect(rnd() * w, rnd() * h, 0.9, 0.9);
-  }
-  HT[key] = c.toDataURL('image/png');
-  return HT[key];
-}
+/** Highest possible points of a point score (for its gauge). */
+const maxPoints = (d) => d.inputs.reduce((a, i) => a + (i.t === 'chk' ? Math.max(0, i.pts || 0) : i.t === 'sel' ? Math.max(0, ...i.opts.map((o) => o[1])) : 0), 0);
 
 // ── views ──
 function render() {
@@ -800,29 +807,28 @@ function render() {
   $('#main').innerHTML = d ? detailHtml(d) : homeHtml();
   if (d) updateResult(d);
   const q = $('#kq');
-  if (q) q.oninput = () => { KQ = q.value; $('#cx-body').innerHTML = bodyHtml(); };
+  if (q) q.oninput = () => { KQ = q.value; $('#kx-body').innerHTML = bodyHtml(); };
 }
 
 function homeHtml() {
   const unitsSI = Object.keys(UG).every((g) => uidx(g) === 0);
-  return `<div class="cx">
-    <nav class="cx-nav">
-      <div class="cx-logo"><i>✱</i>calc</div>
-      <div class="cx-avs"><div class="cx-av" style="background-image:url(${halftone('glow', 88, 88, { step: 3.4, seed: 3 })})">Rx</div>
-        <button class="cx-av w" data-k="units" title="Switch all units between SI and conventional">${unitsSI ? 'SI' : 'US'}</button></div>
-      <ul class="cx-cats">${CATS.map(([k, l]) => `<li><button class="${K.cat === k && !KQ ? 'on' : ''}" data-kcat="${k}">${l}</button></li>`).join('')}</ul>
-      <div class="cx-navb"><button class="cx-circ light" data-k="focus-search" title="Search  /">${svg('search')}</button></div>
-    </nav>
-    <section class="cx-main">
-      <div class="cx-search"><input id="kq" placeholder="Search calculator" value="${esc(KQ)}"><button class="cx-circ" data-k="focus-search">${svg('search')}</button></div>
-      <div id="cx-body">${bodyHtml()}</div>
-    </section></div>`;
+  return `<div class="kx">
+    <div class="kx-top"><div class="kx-brand">Calculators</div>
+      <button class="kx-units" data-k="units" title="Switch every unit between SI and conventional"><span class="${unitsSI ? 'on' : ''}">SI</span><span class="${unitsSI ? '' : 'on'}">US</span></button>
+      <button class="kx-icon" data-k="focus-search" title="Search  /">${svg('search')}</button></div>
+    <div class="kx-hello"><small>Clinical calculators</small><div>What are you working out?</div></div>
+    <label class="kx-search">${svg('search')}<input id="kq" placeholder="Search ${CALCS.length} calculators" value="${esc(KQ)}" autocomplete="off" spellcheck="false"></label>
+    <div id="kx-body">${bodyHtml()}</div></div>`;
 }
 
-function itemList(list) {
-  if (!list.length) return '<div class="cx-empty">Nothing here yet.</div>';
-  return `<div class="cx-list">${list.map((c, i) => `<button class="cx-item k${i % 4}" data-kopen="${c.id}" ${i % 4 === 2 ? `style="${blueBg(halftone('edge', 320, 70, { seed: i + 2, step: 4 }))}"` : ''}>
-    <div class="t"><b>${esc(c.name)}</b><span>${esc(c.desc)}</span></div><span class="cx-circ">${svg('go')}</span></button>`).join('')}</div>`;
+function cardsHtml(list, firstBlue = false) {
+  if (!list.length) return '<div class="kx-empty">Nothing here yet.</div>';
+  return `<div class="kx-cards">${list.map((c, i) => `<button class="kx-card ${firstBlue && i === 0 ? 'blue' : `v${i % 4}`}" data-kopen="${c.id}">
+      <span class="t">${esc(c.name)}</span><span class="d">${esc(c.desc)}</span><i class="deco"></i></button>`).join('')}</div>`;
+}
+
+function chipsHtml() {
+  return `<div class="kx-chips">${CATS.slice(1).map(([k, l]) => `<button class="${K.cat === k && !KQ ? 'on' : ''}" data-kcat="${k}">${l}</button>`).join('')}</div>`;
 }
 
 function bodyHtml() {
@@ -830,68 +836,94 @@ function bodyHtml() {
   if (q) {
     const words = q.split(/\s+/);
     const hits = CALCS.filter((c) => words.every((w) => `${c.name} ${c.short} ${c.kw} ${c.desc}`.toLowerCase().includes(w)));
-    return `<div class="cx-h">Results</div>${itemList(hits)}`;
+    return `<div class="kx-h">${hits.length} result${hits.length === 1 ? '' : 's'}</div>${cardsHtml(hits)}`;
   }
-  if (K.cat === 'pins') return `<div class="cx-h">Pinned</div>${itemList(K.pins.map((id) => byId[id]).filter(Boolean))}`;
-  if (K.cat !== 'home') return `<div class="cx-h">${esc(CATS.find((c) => c[0] === K.cat)[1])}</div>${itemList(CALCS.filter((c) => c.cat === K.cat))}`;
-
-  const recent = K.recent.map((id) => byId[id]).filter(Boolean);
-  const usage = CATS.slice(2).map(([k]) => CALCS.filter((c) => c.cat === k).reduce((a, c) => a + (K.uses[c.id] || 0), 0));
-  const mx = Math.max(1, ...usage);
-  const peak = usage.indexOf(Math.max(...usage));
-  const dots = usage.map((u, ci) => {
-    const h = u ? Math.max(1, Math.round(u / mx * 6)) : 0;
-    return Array.from({ length: 6 }, (_, r) => {
-      const on = r >= 6 - h;
-      const cls = on && ci === peak && r === 6 - h ? 'hb' : on ? 'on' : '';
-      return `<i class="${cls}"></i>`;
-    }).join('');
-  }).join('');
+  if (K.cat !== 'home') {
+    const list = K.cat === 'pins' ? K.pins.map((id) => byId[id]).filter(Boolean) : CALCS.filter((c) => c.cat === K.cat);
+    return `<div class="kx-h"><button class="kx-crumb" data-kcat="home">${svg('back')}Home</button>${esc(CATS.find((c) => c[0] === K.cat)[1])}</div>${chipsHtml()}${cardsHtml(list)}`;
+  }
   const last = K.last && byId[K.last.id] ? K.last : null;
-  const bars = { vals: Array.from({ length: 34 }, (_, i) => 0.1 + 0.3 * Math.abs(Math.sin(i * 1.7 + (last ? last.big.length : 3))) * (0.6 + 0.4 * Math.sin(i / 5))) };
-  return `<div class="cx-stack">
-    <article class="cx-card taupe" data-kopen="${recent[0] ? recent[0].id : 'cca'}">
-      <div class="cx-ct">Recently<br>used</div>
-      <div class="cx-big">${CALCS.length}<small>calculators</small></div>
-      <div class="cx-dots">${dots}</div>
-      <span class="cx-circ line cx-go">${svg('go')}</span>
-    </article>
-    <article class="cx-card blue" data-kopen="${last ? last.id : 'cca'}" style="${blueBg(halftone('bars', 300, 190, { vals: bars.vals, step: 4.4, seed: 5 }))}">
-      <div class="cx-ct">${last ? esc(byId[last.id].name) : 'Corrected<br>Calcium'}</div>
-      <div class="cx-big">${last ? esc(last.big) : '—'}<small>${last ? esc(last.unit || '') : ''}</small></div>
-      <span class="cx-circ dark cx-go">${svg('go')}</span>
-    </article>
-    <article class="cx-card paper">
-      <div class="cx-ct">Pinned</div>
-      <div class="cx-pins">${K.pins.map((id) => byId[id]).filter(Boolean).map((c) => `<button class="cx-pin" data-kopen="${c.id}">${esc(c.short)}</button>`).join('') || '<span class="cx-muted">Star a calculator to pin it here</span>'}</div>
-      ${recent.length ? `<div class="cx-ct sm">Recent</div><div class="cx-pins">${recent.slice(0, 8).map((c) => `<button class="cx-pin ghost" data-kopen="${c.id}">${esc(c.short)}</button>`).join('')}</div>` : ''}
-    </article>
-  </div>`;
+  const lastCalc = last ? byId[last.id] : byId.cca;
+  const pins = K.pins.map((id) => byId[id]).filter(Boolean);
+  const recent = K.recent.map((id) => byId[id]).filter(Boolean).filter((c) => !K.pins.includes(c.id)).slice(0, 4);
+  return `<button class="kx-hero" data-kopen="${lastCalc.id}">
+      <span class="kx-hero-k">${last ? 'Last result' : 'Start here'}</span>
+      <span class="kx-hero-t">${esc(lastCalc.name)}</span>
+      <span class="kx-hero-card"><span><small>${last ? 'Result' : lastCalc.short}</small><b>${last ? `${esc(last.big)} <em>${esc(last.unit || '')}</em>` : 'Open'}</b></span>
+        <span class="kx-go">${svg('go')}</span></span>
+    </button>
+    <div class="kx-h">Get started with</div>
+    ${cardsHtml(pins.length ? pins : CALCS.slice(0, 4))}
+    ${recent.length ? `<div class="kx-h">Recently used</div><div class="kx-recent">${recent.map((c) => `<button data-kopen="${c.id}">${esc(c.short)}</button>`).join('')}</div>` : ''}
+    <div class="kx-h">I'm looking for…</div>${chipsHtml()}`;
+}
+
+function stepFor(x) {
+  const a = Math.abs(x);
+  return !isFinite(a) || a === 0 ? 1 : a >= 20 ? 1 : a >= 2 ? 0.1 : a >= 0.2 ? 0.01 : 0.001;
 }
 
 function inputHtml(d, i) {
   const raw = (K.vals[d.id] || {})[i.id];
   if (i.t === 'num') {
-    const unit = UG[i.u] ? `<button class="cx-u" data-unit="${i.u}" title="Change unit">${esc(UG[i.u][uidx(i.u)][0])}</button>` : i.u ? `<span class="cx-u fixed">${esc(i.u)}</span>` : '';
-    return `<label class="cx-f"><span class="l">${esc(i.label)}</span><input data-in="${i.id}" inputmode="decimal" autocomplete="off" placeholder="—" value="${esc(raw ?? '')}">${unit}</label>`;
+    const unit = UG[i.u] ? `<button class="kx-unit" data-unit="${i.u}" title="Change unit">${esc(UG[i.u][uidx(i.u)][0])}</button>`
+      : i.u && !/^(fraction)$/.test(i.u) ? `<span class="kx-unit fixed">${esc(i.u)}</span>` : '';
+    return `<div class="kx-q"><label for="in-${i.id}">${esc(i.label)}</label><div class="kx-num">
+      <span class="kx-knob"><button data-step="-1" data-sid="${i.id}" aria-label="Decrease">‹</button><button data-step="1" data-sid="${i.id}" aria-label="Increase">›</button></span>
+      <input id="in-${i.id}" data-in="${i.id}" inputmode="decimal" autocomplete="off" placeholder="—" value="${esc(raw ?? '')}">${unit}</div></div>`;
   }
-  if (i.t === 'chk') return `<button class="cx-chk ${raw ? 'on' : ''}" data-chk="${i.id}"><span>${esc(i.label)}</span><b>${i.pts ? (i.pts > 0 ? '+' : '') + i.pts : '✓'}</b></button>`;
-  if (i.t === 'sel') return `<div class="cx-sel"><div class="l">${esc(i.label)}</div><div class="cx-opts">${i.opts.map((o, k) => `<button class="cx-opt ${raw === k ? 'on' : ''}" data-sel="${i.id}" data-i="${k}">${esc(o[0])}<b>${o[1]}</b></button>`).join('')}</div></div>`;
+  if (i.t === 'chk') return `<button class="kx-tog ${raw ? 'on' : ''}" data-chk="${i.id}"><span class="kx-box">${svg('tick')}</span><span class="l">${esc(i.label)}</span><b>${i.pts ? (i.pts > 0 ? '+' : '') + i.pts : ''}</b></button>`;
+  if (i.t === 'sel') return `<div class="kx-q"><label>${esc(i.label)}</label><div class="kx-seg">${i.opts.map((o, k) => `<button class="${raw === k ? 'on' : ''}" data-sel="${i.id}" data-i="${k}">${esc(o[0])}<b>${o[1] > 0 ? '+' : ''}${o[1]}</b></button>`).join('')}</div></div>`;
   const cur = raw ?? i.def;
-  return `<div class="cx-sel"><div class="l">${esc(i.label)}</div><div class="cx-opts">${i.opts.map((o, k) => `<button class="cx-opt ${cur === o[1] ? 'on' : ''}" data-seg="${i.id}" data-i="${k}">${esc(o[0])}</button>`).join('')}</div></div>`;
+  return `<div class="kx-q"><label>${esc(i.label)}</label><div class="kx-seg">${i.opts.map((o, k) => `<button class="${cur === o[1] ? 'on' : ''}" data-seg="${i.id}" data-i="${k}">${esc(o[0])}</button>`).join('')}</div></div>`;
 }
 
 function detailHtml(d) {
-  return `<div class="cx cx-detail">
-    <div class="cx-dtop"><button class="cx-circ" data-k="back" title="Back  Esc">${svg('back')}</button>
-      <div class="cx-dtitle">${esc(d.name)}</div>
-      <button class="cx-circ ${K.pins.includes(d.id) ? 'on' : ''}" data-k="pin" title="Pin to Home">${svg('star')}</button></div>
-    <div class="cx-res" id="cx-res" style="${blueBg(halftone('ecg', 420, 200, { seed: 11, step: 4.6 }))}"></div>
+  const firstChk = d.inputs.findIndex((i) => i.t === 'chk');
+  const form = d.inputs.map((i, k) => (k === firstChk ? '<div class="kx-q"><label>Tick what applies</label></div>' : '') + inputHtml(d, i)).join('');
+  return `<div class="kx-stage"><div class="kx-sheet">
+    <div class="kx-shead"><button class="kx-icon" data-k="back" title="Back  Esc">${svg('back')}</button>
+      <span class="kx-logo"><i></i>BeSide <span>Calculators</span></span>
+      <button class="kx-icon ${K.pins.includes(d.id) ? 'on' : ''}" data-k="pin" title="Pin to Home">${svg('star')}</button></div>
+    <h1 class="kx-title">${esc(d.name)}</h1>
+    <p class="kx-desc">${esc(d.desc || '')}</p>
+    <div class="kx-form">${form}</div>
+    <button class="kx-cta" data-k="copy" title="⌘↵">Copy to chart</button>
+    <div class="kx-result" id="cx-res"></div>
     <div id="cx-brk"></div>
-    <div class="cx-form">${d.inputs.map((i) => inputHtml(d, i)).join('')}</div>
-    <div class="cx-ref"><button class="cx-clear" data-k="clear">Clear inputs</button><div>${esc(d.ref || '')}</div>
-      <div class="cx-disc">For clinical decision support — verify against the source and the patient.</div></div>
-  </div>`;
+    <div class="kx-ref"><div>${esc(d.ref || '')}</div><button class="kx-clear" data-k="clear">Clear inputs</button></div>
+    <p class="kx-disc">These calculators support clinical judgement and don't replace it. Check the inputs, units and result against the source and the patient.</p>
+  </div></div>`;
+}
+
+/** Ruler with ticks, coloured reference bands, and the value highlighted (as on a syringe). */
+function gaugeHtml(d, r) {
+  const val = parseFloat(String(r.big).replace(/,/g, ''));
+  if (!isFinite(val)) return '';
+  let g = GAUGES[d.id];
+  if (!g && r.unit === 'points') {
+    const mx = maxPoints(d);
+    if (mx > 0 && mx <= 60) g = { min: 0, max: mx, bands: (r.tiers || []).map(([to, , tone], k, all) => [Math.min(to, mx), tone || (k === 0 ? 'ok' : k === all.length - 1 ? 'bad' : 'warn')]), points: true };
+  }
+  if (!g) return '';
+  const W = 300, x = (v) => 8 + ((Math.min(g.max, Math.max(g.min, v)) - g.min) / (g.max - g.min)) * (W - 16);
+  const span = g.max - g.min;
+  const nice = (x) => { const p = 10 ** Math.floor(Math.log10(x)), m = x / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; };
+  const major = g.points ? Math.max(1, Math.round(nice(span / 5))) : nice(span / 5);
+  const minor = g.points && major > 1 && span <= 30 ? 1 : major / 5;
+  const dec = major >= 1 && major % 1 === 0 ? 0 : major >= 0.1 ? (major * 10 % 1 ? 2 : 1) : 2;
+  let ticks = '', labels = '';
+  for (let v = Math.ceil(g.min / minor - 1e-9) * minor; v <= g.max + 1e-9; v += minor) {
+    const X = x(v), mj = Math.abs(v / major - Math.round(v / major)) < 1e-6;
+    ticks += `<line x1="${X.toFixed(1)}" x2="${X.toFixed(1)}" y1="${mj ? 9 : 16}" y2="27" class="${mj ? 'mj' : ''}"/>`;
+    if (mj) labels += `<text x="${X.toFixed(1)}" y="41">${v.toFixed(dec)}</text>`;
+  }
+  let from = g.min, bands = '';
+  for (const [to, tone] of g.bands) { bands += `<rect x="${x(from).toFixed(1)}" y="28.5" width="${Math.max(0, x(to) - x(from)).toFixed(1)}" height="4" class="b-${tone}"/>`; from = to; }
+  const X = x(val);
+  return `<svg class="kx-gauge" viewBox="0 0 ${W} 46" role="img" aria-label="${esc(r.label)} ${esc(r.big)} on a scale from ${g.min} to ${g.max}">
+    <rect x="8" y="6" width="${Math.max(0, X - 8).toFixed(1)}" height="23" class="fillv"/>${ticks}${bands}
+    <line x1="${X.toFixed(1)}" x2="${X.toFixed(1)}" y1="3" y2="31" class="mark"/>${labels}</svg>`;
 }
 
 function updateResult(d) {
@@ -899,22 +931,20 @@ function updateResult(d) {
   if (!el) return;
   const r = compute(d);
   if (!r) {
-    el.innerHTML = `<div class="lbl">${esc(d.short || d.name)}</div><div class="cx-big dim">—</div><div class="note">Enter values below</div>`;
+    el.innerHTML = `<div class="kx-sent dim">Fill in the questions above to see the <span>${esc(d.short || d.name)}</span>.</div>`;
+    const brk = $('#cx-brk'); if (brk) brk.innerHTML = '';
     return;
   }
   K.last = { id: d.id, big: String(r.big), unit: r.unit || '' };
   save();
-  el.innerHTML = `<div class="lbl">${esc(r.label)}</div>
-    <div class="cx-big">${esc(r.big)}<small>${esc(r.unit || '')}</small></div>
-    ${r.note ? `<div class="note ${r.tone || ''}">${esc(r.note)}</div>` : ''}
-    ${r.rows && r.rows.length ? `<div class="rows">${r.rows.map(([a, b]) => `<span>${esc(a)}</span><span>${esc(b)}</span>`).join('')}</div>` : ''}
-    <div class="acts"><button class="cx-circ w" data-k="note" title="Add to current note">${svg('note')}</button>`
-    + `<button class="cx-circ" data-k="copybrk" title="Copy with breakdown  ⇧⌘↵">${svg('list')}</button>`
-    + `<button class="cx-circ" data-k="copy" title="Copy chart line  ⌘↵">${svg('copy')}</button></div>`;
+  el.innerHTML = `<div class="kx-sent">${esc(r.label)} <span>${esc(r.big)}${r.unit ? ` ${esc(r.unit)}` : ''}</span></div>
+    ${r.note ? `<div class="kx-note ${r.tone || ''}"><i></i>${esc(r.note)}</div>` : ''}
+    ${gaugeHtml(d, r)}
+    ${r.rows && r.rows.length ? `<div class="kx-rows">${r.rows.map(([a, b]) => `<span>${esc(a)}</span><b>${esc(b)}</b>`).join('')}</div>` : ''}
+    <div class="kx-acts"><button class="kx-ghost" data-k="copybrk" title="⇧⌘↵">${svg('list')}Copy with breakdown</button><button class="kx-ghost" data-k="note">${svg('note')}Add to note</button></div>`;
   const parts = components(d);
   const brk = $('#cx-brk');
-  if (brk) brk.innerHTML = parts.length ? `<div class="cx-brk"><div class="h"><span>Breakdown</span><button data-k="copybrk">Copy with breakdown</button></div>`
-    + `<ul>${parts.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>` : '';
+  if (brk) brk.innerHTML = parts.length ? `<div class="kx-brk"><div class="h">Breakdown</div><ul>${parts.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>` : '';
 }
 
 /** What went into the result: ticked items with their points, chosen options, and the values typed (with units). */
@@ -944,7 +974,8 @@ function openCalc(id) {
   K.uses[id] = (K.uses[id] || 0) + 1;
   save();
   render();
-  const first = document.querySelector('.cx-form input');
+  const main = $('#main'); if (main) main.scrollTop = 0;
+  const first = document.querySelector('.kx-form input');
   if (first) first.focus();
 }
 
@@ -981,18 +1012,29 @@ function click(e) {
   const d = K.open && byId[K.open];
   const u = t.closest('[data-unit]');
   if (u) { e.preventDefault(); cycleUnit(u.dataset.unit); return; }
+  const st = t.closest('[data-step]');
+  if (st && d) {
+    const inp = document.querySelector(`[data-in="${st.dataset.sid}"]`);
+    const cur = parseFloat(String(inp.value).replace(/,/g, ''));
+    const base = isFinite(cur) ? cur : 0, step = stepFor(base || 1) * (+st.dataset.step);
+    const dec = Math.max(0, -Math.floor(Math.log10(Math.abs(step))));
+    const next = +(base + step).toFixed(dec);
+    inp.value = String(next);
+    setRaw(d, st.dataset.sid, inp.value);
+    return;
+  }
   const c = t.closest('[data-chk]');
   if (c && d) { const on = !c.classList.contains('on'); c.classList.toggle('on', on); setRaw(d, c.dataset.chk, on); return; }
   const s = t.closest('[data-sel]');
   if (s && d) {
     const k = +s.dataset.i;
-    s.parentElement.querySelectorAll('.cx-opt').forEach((b, j) => b.classList.toggle('on', j === k));
+    s.parentElement.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === k));
     setRaw(d, s.dataset.sel, k); return;
   }
   const g = t.closest('[data-seg]');
   if (g && d) {
     const k = +g.dataset.i, inp = d.inputs.find((i) => i.id === g.dataset.seg);
-    g.parentElement.querySelectorAll('.cx-opt').forEach((b, j) => b.classList.toggle('on', j === k));
+    g.parentElement.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === k));
     setRaw(d, g.dataset.seg, inp.opts[k][1]); return;
   }
   const a = t.closest('[data-k]');
@@ -1005,7 +1047,7 @@ function click(e) {
       toast(K.pins.includes(d.id) ? 'Pinned to Home' : 'Unpinned'); break;
     case 'copy': copyResult(); break;
     case 'copybrk': copyResult(true); break;
-    case 'note': { const line = chartLine(d); if (line) toast(`Added to “${window.SPX.appendToNote(line).slice(0, 26)}”`); break; }
+    case 'note': { const line = chartLine(d); if (line) toast(`Added to “${window.SPX.appendToNote(line).slice(0, 26)}”`); else toast('Nothing to add yet'); break; }
     case 'clear': K.vals[d.id] = {}; save(); render(); break;
     case 'units': {
       const toSI = !Object.keys(UG).every((gk) => uidx(gk) === 0);
@@ -1030,15 +1072,21 @@ function key(e) {
   const d = K.open && byId[K.open];
   if (e.key === 'Escape') {
     e.preventDefault();
-    if (d) { K.open = null; save(); render(); } else if (KQ) { KQ = ''; render(); } else native({ type: 'hide' });
+    if (d) { K.open = null; save(); render(); } else if (KQ) { KQ = ''; render(); } else if (K.cat !== 'home') { K.cat = 'home'; render(); } else native({ type: 'hide' });
     return;
   }
   if (d && e.metaKey && e.key === 'Enter') { e.preventDefault(); copyResult(e.shiftKey); return; }
+  if (d && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target && e.target.dataset && e.target.dataset.in) {
+    e.preventDefault(); // ↑/↓ nudge the value, like the ‹ › buttons
+    const b = document.querySelector(`[data-step="${e.key === 'ArrowUp' ? 1 : -1}"][data-sid="${e.target.dataset.in}"]`);
+    if (b) b.click();
+    return;
+  }
   if (!d) {
     const q = $('#kq');
     if ((e.key === '/' || (e.metaKey && e.key.toLowerCase() === 'f')) && document.activeElement !== q) { e.preventDefault(); if (q) q.focus(); return; }
     if (e.key === 'Enter' && document.activeElement === q) {
-      const first = document.querySelector('#cx-body [data-kopen]');
+      const first = document.querySelector('#kx-body [data-kopen]');
       if (first) { e.preventDefault(); openCalc(first.dataset.kopen); }
     }
   }
@@ -1059,11 +1107,11 @@ async function load() {
 }
 
 window.CALC = {
-  load, render, click, key, copyResult,
+  load, render, click, key, copyResult, quickList, quick,
   flush() { clearTimeout(saveT); if (K) native({ type: 'save', name: 'calc', data: JSON.stringify(K) }); },
   onShow() {
     if (!K) return;
-    if (K.open) { const empty = [...document.querySelectorAll('.cx-form input')].find((i) => !i.value); if (empty) empty.focus(); }
+    if (K.open) { const empty = [...document.querySelectorAll('.kx-form input')].find((i) => !i.value); if (empty) empty.focus(); }
     else { const q = $('#kq'); if (q) q.focus(); }
   },
 };

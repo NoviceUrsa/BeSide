@@ -1,0 +1,40 @@
+// node test_todo.js — Things-style to-do parsing and list placement (web/cal.js), plus inline calculator commands (web/calc.js)
+'use strict';
+const assert = require('assert');
+const { parseTodo, listOf } = require('./web/cal.js');
+const { quick, quickList } = require('./web/calc.js');
+
+const now = new Date(2026, 11, 14, 9, 0); // Mon 14 Dec 2026, 09:00 local
+let n = 0;
+const eq = (a, b, m) => { assert.deepStrictEqual(a, b, m); n++; };
+
+let t = parseTodo('Call lab tomorrow 3pm #ward', now);
+eq(t.title, 'Call lab'); eq(t.tags, ['ward']); eq(t.when, '2026-12-15');
+eq(new Date(t.reminder).getHours(), 15, 'reminder at 3 pm');
+t = parseTodo('Submit CF2 by friday', now);
+eq(t.title, 'Submit CF2'); eq(t.deadline, '2026-12-18'); eq(t.when, null);
+t = parseTodo('read NEJM someday', now);
+eq(t.when, 'someday'); eq(t.title, 'read NEJM');
+t = parseTodo('renew license tonight', now);
+eq(t.evening, true); eq(t.when, '2026-12-14');
+t = parseTodo('Buy gloves', now);
+eq(t.when, null); eq(t.title, 'Buy gloves');
+eq(parseTodo('', now).title, 'New to-do');
+
+const today = '2026-12-14';
+eq(listOf({ when: null }, today), 'inbox');
+eq(listOf({ when: '2026-12-10' }, today), 'today', 'overdue shows in Today');
+eq(listOf({ when: '2026-12-14' }, today), 'today');
+eq(listOf({ when: '2026-12-20' }, today), 'upcoming');
+eq(listOf({ when: 'someday' }, today), 'someday');
+eq(listOf({ when: 'anytime' }, today), 'anytime');
+eq(listOf({ when: null, project: 'p1' }, today), 'anytime');
+eq(listOf({ when: '2026-12-14', done: true }, today), 'logbook');
+
+eq(quick('cca', '2.05 28').line, 'Ca 2.05 (cCa 2.29) Alb 28');
+assert.ok(quick('cca', 'abc').error.startsWith('Usage: ::cca')); n++;
+assert.ok(quick('nope', '').error); n++;
+eq(quick('fwd', '160 60 older-w').result.big, '3.9');
+assert.ok(quickList().every((c) => c.id && c.name && c.usage)); n++;
+
+console.log(`${n} checks; all passed`);

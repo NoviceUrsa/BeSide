@@ -18,7 +18,7 @@
 
 ## Screenshots
 
-![Notes, Clipboard, Calculators and Calendar modes](docs/images/screenshots.png)
+![Notes, Clipboard, Calculators and Calendar & to-do modes](docs/images/screenshots.png)
 
 <sub>The screenshots use made-up demo data from <code>docs/demo/</code>.</sub>
 
@@ -33,7 +33,8 @@
 - **Pin on top** keeps the panel open over other windows until you unpin it.
 - **Tab bar options:** top or side rail, shown only on hover, or a borderless mode with no glass frame.
 - **Six modes:** Telegram, Notes, Clipboard, Calculators, Calendar and AI chat. Switch with the tab bar or **⌘1–⌘6**.
-  - **Turn any mode off** in Settings › Modes (or the menu bar › Modes). It disappears from the tab bar, its hotkey stops, and ⌘-numbers follow the modes that are left. At least one mode stays on.
+  - **Choose the switch keys** in Settings › Switch with: ⌘, ⌥, ⌃, ⌃⌥ or ⇧⌘ plus a number, or off. The tab-bar hints follow your choice.
+  - **Turn any mode off** in Settings › Modes (or the menu bar › Modes). It disappears from the tab bar, its hotkey stops, and the numbers follow the modes that are left. At least one mode stays on.
 - Runs from the menu bar (no Dock icon). Optional **Open at login**.
 
 ### ⌘1 · Telegram
@@ -42,10 +43,20 @@
 
 ### ⌘2 · Notes (Sidenotes / Antinote-style)
 - A board of notes with folders, pins, colours, folding, drag-to-reorder and swipe actions.
-- **Live math in the margin:** arithmetic, percentages (`20% of 1,500`), variables (`rent = 25,000`), `sum` / `avg` / `count`, unit conversion (`5 km to mi`) and currency conversion with daily exchange rates.
+- **Live math in the margin:** arithmetic, percentages (`20% of 1,500`), variables (`rent = 25,000`), `sum` / `avg` / `count`, functions (`sqrt`, `cbrt`, `gcd`, `lcm`, …), unit conversion (`5 km to mi`) and currency conversion with daily exchange rates.
   - Shorthand such as `BP 120/80` is treated as text, not division.
 - Markdown, checklists and inline **timers** (`timer 25m` → ▶ 25:00).
-- **15 themes**, cycled with ⇧⌘T.
+- **Slots:** nine always-there scratch notes (the planets in the footer). ⌘T switches between your stack of notes and the slots; ⌥-number opens a slot (⌘-number when modes switch with ⌥). ⇧⌘T shows a note and a slot in **split view**.
+- **`::` commands** with autocomplete. Type one on its own line and press ↵:
+  - on the text above: `::sort`, `::unique`, `::upper`, `::title`, `::number`, `::bullets`, `::checklist`, `::cleardone`, `::json`, `::slug`, `::base64`, `::sum`, `::avg`, `::count` and more;
+  - inserts: `::date`, `::time`, `::now`, `::uuid`, `::dice`, `::coin`;
+  - **calculators inline**, in SI units: `::cca 1.95 26` → `Ca 1.95 (cCa 2.23) Alb 26`, `::ag 140 100 20`, `::fwd 160 60 older-woman`.
+- **Editing:** ⌥↑/↓ moves lines, ⇧⌥↑/↓ duplicates them, Tab indents every selected line, and numbered lists renumber themselves. ⌘B bold, ⌘I italic, ⌘U `++underline++`, ⇧⌘X strikethrough, ⇧⌘H cycles heading level.
+- **Lock** a note behind Touch ID or your password (⇧⌘L), make it **read-only** (⇧⌘R), **archive** it (⇧⌘A), or **print / save as PDF** (⇧⌘P, saved to Downloads).
+  - Locking hides the note inside BeSide; the note is not encrypted on disk.
+- Deleted notes go to **The Void** for 7, 30 or 90 days (or forever) before they're removed, so you can restore them.
+- Search opens the first hit with ↵ (⇧↵ brings it to the front), with filters for the stack, slots and archived notes.
+- **15 themes**, cycled with ⌥⌘T, with a glass-opacity slider. ⌥⌘P pins a note.
 - **OCR:** turn a screenshot or copied image into text.
 - Export a note to a file or to Apple Notes.
 - Daily backups, keeping 30 days.
@@ -59,7 +70,9 @@
 - Configurable history size.
 
 ### ⌘4 · Calculators
-46 clinical calculators. Values are in SI units by default; each input can switch units and converts the value already typed.
+46 clinical calculators. Values are in SI units by default; each input can switch units and converts the value already typed, and one SI/US switch changes them all.
+- **Home:** your last result, pinned calculators as cards, recently used, and category chips.
+- **Each calculator** is a single sheet: questions with tap-to-answer choices, number fields with ‹ › steppers (or ↑/↓), then the result as a sentence with a ruler gauge that marks where the value sits against the reference range or score tiers.
 - Each result shows a component breakdown.
 - **Copy as a chart line**, e.g. `Ca 1.95 (cCa 2.23) Alb 26`, `Crea 150 (eGFR 32)`, or a full ABG line with its interpretation.
   - ⇧⌘↵ copies the result together with its breakdown.
@@ -80,9 +93,18 @@
 
 > **Clinical disclaimer:** the calculators support clinical judgement; they don't replace it. Check inputs, units and results against the primary source and your institution's protocols before acting on them.
 
-### ⌘5 · Calendar
+### ⌘5 · Calendar & to-dos (Things-style)
+Your events and a to-do planner side by side.
+- **Lists:** Inbox, Today (with a **This Evening** section and today's events on top), Upcoming, Anytime, Someday and Logbook, plus **projects** (with progress pies and headings), **areas** and **tags**.
+- **To-dos** have notes, a checklist, tags, a start date, a **deadline** (shown as days left) and a **reminder** that arrives as a time-sensitive Mac notification. Completed items stay for a moment so you can undo, then move to the Logbook.
+- **Type naturally:** `Call lab tomorrow 3pm #ward` sets the date, a 3 PM reminder and a tag; `Submit CF2 by friday` sets a deadline; `read NEJM someday` and `renew license tonight` file themselves.
+- The **+** button adds a to-do to the current list (⌥-click for a project, heading or area). **Quick Find** (⌘F) searches lists, projects, tags and to-dos.
+- Keys: ⌘N new, ⌘K complete, ⌘T today, ⌘E this evening, ⌘O someday, ⌘⌫ delete, ⌘↑/↓ reorder, ↑/↓ select, ↵ open, 1–6 switch lists.
+- To-dos stay on your Mac in BeSide's own data; they aren't added to Apple Reminders.
+
+**Events:**
 - Shows the calendars on your Mac, including iCloud, Google and Exchange accounts added in System Settings › Internet Accounts.
-- A month grid with coloured dots, and a two-week agenda underneath.
+- Upcoming has a month grid with coloured dots, and a two-week agenda that mixes events, to-dos and deadlines.
   - Ongoing events are marked **Now**; past events are dimmed.
   - Zoom, Meet, Teams and Webex links get a **Join** button.
 - **Quick add in plain words**, with a live preview before you press ↵. For example:
@@ -92,7 +114,7 @@
   - `Duty 20 december` (no time: an all-day event)
 - Click an event to open it in Calendar, join the call, copy its details, add it to a note, or delete it.
 - Choose which calendars to show, which one new events go to, and the default alert.
-- Keys: **T** today, **N** new event, **← →** previous/next day, **↑ ↓** previous/next week.
+- In Upcoming: **T** today, **← →** previous/next day.
 
 ### ⌘6 · AI chat
 - **Claude, ChatGPT, Gemini or Perplexity** in the panel, chosen in Settings › AI chat or the menu bar.
@@ -176,13 +198,16 @@ defaults delete com.beaburgonio.beside
 | Shortcut | Action |
 |---|---|
 | ⌃⌥T / ⌃⌥N / ⌃⌥V / ⌃⌥C / ⌃⌥K / ⌃⌥A | Open the panel in Telegram / Notes / Clipboard / Calculators / Calendar / AI chat. Change or turn off each one from the menu bar. |
-| ⌘1 – ⌘6 | Switch mode (the nth mode that's turned on) |
+| ⌘1 – ⌘6 | Switch mode (the nth mode that's turned on). Change the modifier in Settings › Switch with. |
 | ⌘, | Settings |
 | ⌘W | Hide the panel |
 | ⌘R | Reload the current mode |
 | ⌘+ / ⌘− / ⌘0 | Zoom |
-| ⇧⌘T | Next Notes theme |
-| ⌥1 – ⌥9 | Quick-paste a clipboard item |
+| ⌘T / ⇧⌘T | Notes: stack ⇄ slots / split view |
+| ⌥⌘T / ⌥⌘P | Notes: next theme / pin note |
+| ⇧⌘L / ⇧⌘R / ⇧⌘A / ⇧⌘P | Notes: lock / read-only / archive / print or PDF |
+| ⌥1 – ⌥9 | Quick-paste a clipboard item, or open a Notes slot (⌘1–9 when modes switch with ⌥) |
+| ⌘N / ⌘K / ⌘F | Calendar: new to-do / complete / Quick Find |
 | ⇧⌘↵ | Copy a calculator result with its breakdown |
 
 ## Data & privacy
@@ -190,7 +215,7 @@ BeSide keeps its own data on your Mac:
 
 | What | Where |
 |---|---|
-| Notes, clipboard, calculator state, calendar choices, attachments, backups | `~/Library/Application Support/BeSide/` |
+| Notes, clipboard, calculator state, calendar choices, to-dos, attachments, backups | `~/Library/Application Support/BeSide/` |
 | Telegram Web and AI chat sessions | `~/Library/WebKit/com.beaburgonio.beside/` |
 | Settings | `defaults read com.beaburgonio.beside` |
 
@@ -210,7 +235,7 @@ The only network requests besides Telegram and the AI service are:
 | `make_icon.swift` | Draws the app icon |
 | `build.sh` / `install.sh` / `release.sh` | Build, install, and package the release .dmg |
 | `docs/` | README images. `docs/src/` holds their HTML sources, `docs/demo/` the demo data, and `render_html.swift` renders a page to PNG |
-| `test_math.js` / `test_calc.js` / `test_cal.js` | Tests for the notes math engine, the calculators and the Calendar quick-add parser. Run with `node test_math.js && node test_calc.js && node test_cal.js` |
+| `test_math.js` / `test_calc.js` / `test_cal.js` / `test_todo.js` | Tests for the notes math engine, the calculators, the Calendar quick-add parser, and to-do parsing, list placement and inline calculator commands. Run with `for t in test_*.js; do node $t; done` |
 | `shot.swift` | Offscreen screenshot harness for the web UI |
 
 ## Calculator references
@@ -237,5 +262,5 @@ The only network requests besides Telegram and the AI service are:
 - Gladman DD, et al. Systemic Lupus Erythematosus Disease Activity Index 2000. *J Rheumatol.* 2002;29:288–91.
 
 ## Credits
-- Inspired by [Slidepad](https://slidepad.app/), [Sidenotes](https://www.apptorium.com/sidenotes), [Antinote](https://antinote.io/) and [Paste](https://pasteapp.io/).
+- Inspired by [Slidepad](https://slidepad.app/), [Sidenotes](https://www.apptorium.com/sidenotes), [Antinote](https://antinote.io/), [Paste](https://pasteapp.io/) and [Things](https://culturedcode.com/things/).
 - Written from scratch; no code from those apps is used.
