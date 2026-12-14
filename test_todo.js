@@ -1,7 +1,7 @@
 // node test_todo.js — Things-style to-do parsing and list placement (web/cal.js), plus inline calculator commands (web/calc.js)
 'use strict';
 const assert = require('assert');
-const { parseTodo, listOf, nextRepeat } = require('./web/cal.js');
+const { parseTodo, parseQuick, listOf, nextRepeat, hlHTML } = require('./web/cal.js');
 const { quick, quickList } = require('./web/calc.js');
 
 const now = new Date(2026, 11, 14, 9, 0); // Mon 14 Dec 2026, 09:00 local
@@ -49,5 +49,18 @@ eq(nextRepeat({ n: 1, unit: 'month' }, '2026-01-31'), '2026-02-28');
 eq(nextRepeat({ n: 1, unit: 'weekday' }, '2026-12-18'), '2026-12-21');
 eq(nextRepeat({ n: 2, unit: 'week' }, '2026-12-14'), '2026-12-28');
 eq(nextRepeat({ n: 1, unit: 'year' }, '2028-02-29'), '2029-02-28');
+
+// recognised words are highlighted where they were typed (as in Fantastical / Things)
+const hl = (s) => hlHTML(s, parseTodo(s, now).spans);
+eq(hl('Call lab tomorrow 3pm #ward'), 'Call lab <mark class="k-date">tomorrow</mark> <mark class="k-time">3pm</mark> <mark class="k-tag">#ward</mark>');
+eq(hl('Submit CF2 by friday'), 'Submit CF2 <mark class="k-deadline">by friday</mark>');
+eq(hl('Rounds every weekday 7am'), 'Rounds <mark class="k-repeat">every weekday</mark> <mark class="k-time">7am</mark>');
+eq(hl('Review labs in four days'), 'Review labs <mark class="k-date">in four days</mark>');
+eq(hl('renew license this evening'), 'renew license <mark class="k-evening">this evening</mark>');
+eq(hl('read NEJM someday'), 'read NEJM <mark class="k-someday">someday</mark>');
+eq(hl('Buy gloves'), 'Buy gloves');
+eq(hl('2 < 3 & ok tomorrow'), '2 &lt; 3 &amp; ok <mark class="k-date">tomorrow</mark>');
+const ev = 'Clinic tomorrow 1–5pm @ OPD';
+eq(hlHTML(ev, parseQuick(ev, now).spans), 'Clinic <mark class="k-date">tomorrow</mark> <mark class="k-time">1–5pm</mark> <mark class="k-loc">@ OPD</mark>');
 
 console.log(`${n} checks; all passed`);

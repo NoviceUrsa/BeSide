@@ -42,16 +42,17 @@ function parseQuick(input, now = new Date(), fallbackTitle = 'New event') {
   let s = ' ' + String(input || '').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim() + ' ';
   const today = sod(now);
   let location = '';
+  const spans = [];   // recognised words, for highlighting: {k: date|time|dur|loc, t: text}
+  let kind = 'date';
   const at = s.match(/\s@\s*([^@]*?)\s*$/);
-  if (at) { location = at[1].trim(); s = s.slice(0, at.index) + ' '; }
-
+  if (at) { location = at[1].trim(); spans.push({ k: 'loc', t: at[0].trim() }); s = s.slice(0, at.index) + ' '; }
   const take = (re, fn) => {
     const m = s.match(re);
     if (!m || fn(m) === false) return false;
+    spans.push({ k: kind, t: m[0].trim() });
     s = s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length);
     return true;
   };
-
   let date = null;
   take(/\s(?:on\s)?(today|tonight|tod)\s/i, () => { date = today; })
     || take(/\s(?:on\s)?(tomorrow|tmrw|tmr|tom)\s/i, () => { date = addDays(today, 1); })
@@ -81,6 +82,7 @@ function parseQuick(input, now = new Date(), fallbackTitle = 'New event') {
     });
 
   let startMin = null, endMin = null, dur = null;
+  kind = 'time';
   take(/\s(?:from\s)?(\d{1,2})(?::(\d{2}))?\s?(am|pm|a|p)?\s?(?:-|to|until|till)\s?(\d{1,2})(?::(\d{2}))?\s?(am|pm|a|p)?\s/i, (m) => {
     const [, h1, m1, a1, h2, m2, a2] = m;
     if (!(a1 || a2 || m1 || m2 || /from/i.test(m[0]))) return false; // "2-3 people" is not a time
@@ -104,6 +106,7 @@ function parseQuick(input, now = new Date(), fallbackTitle = 'New event') {
       if (h < 1 || h > 12) return false;
       startMin = clock(h, 0, h <= 7 ? 'pm' : h === 12 ? 'pm' : 'am');
     });
+  kind = 'dur';
   take(/\s(?:for\s(\d+(?:\.\d+)?)\s?(h|hrs?|hours?|m|mins?|minutes?)|(\d+(?:\.\d+)?)(h|hrs?|mins?|m))\s/i, (m) => {
     const n = +(m[1] || m[3]), u = (m[2] || m[4]).toLowerCase();
     if (!(n > 0)) return false;
@@ -125,10 +128,10 @@ function parseQuick(input, now = new Date(), fallbackTitle = 'New event') {
       ? new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, endMin).getTime()
       : start + (dur || 60) * 60000;
     if (end <= start) end += DAY;
-    return { title, start, end, allDay: false, location, hasDate: !!date, hasTime: true };
+    return { title, start, end, allDay: false, location, hasDate: !!date, hasTime: true, spans };
   }
   const start = base.getTime();
-  return { title, start, end: start + DAY - 60000, allDay: true, location, hasDate: !!date, hasTime: false };
+  return { title, start, end: start + DAY - 60000, allDay: true, location, hasDate: !!date, hasTime: false, spans };
 }
 
 function monthDay(day, mon, year, today) {
@@ -167,26 +170,31 @@ const repeatLabel = (r) => !r ? '' : r.unit === 'weekday' ? 'Every weekday' : `E
 function parseTodo(input, now = new Date()) {
   let s = ' ' + numWords(String(input || '')).replace(/\s+/g, ' ').trim() + ' ';
   let repeat = null, repDow = -1;
+  const spans = [];
   s = s.replace(/\s(?:every\s(?:(\d+)\s)?(weekdays?|days?|weeks?|months?|years?|mon|tue|wed|thu|fri|sat|sun)[a-z]*|(daily|weekly|monthly|yearly|annually))(\s(?:after completion|after done|after completing))?(?=\s)/i, (m, nn, unit, adv, after) => {
     const u = (unit || adv || '').toLowerCase();
     let key = u.startsWith('weekday') ? 'weekday' : /^(day|daily)/.test(u) ? 'day' : /^(week|weekly)/.test(u) ? 'week' : /^(month|monthly)/.test(u) ? 'month' : /^(year|yearly|annual)/.test(u) ? 'year' : 'week';
     if (DOW.includes(u.slice(0, 3)) && !/^(day|week|month|year)/.test(u)) { key = 'week'; repDow = DOW.indexOf(u.slice(0, 3)); }
     repeat = { n: nn ? +nn : 1, unit: key, after: !!after };
+    spans.push({ k: 'repeat', t: m.trim() });
     return ' ';
   });
   const tags = [];
-  s = s.replace(/\s#([\p{L}\p{N}_-]+)(?=\s)/gu, (m, t) => { if (!tags.includes(t)) tags.push(t); return ' '; });
+  s = s.replace(/\s#([\p{L}\p{N}_-]+)(?=\s)/gu, (m, t) => { if (!tags.includes(t)) tags.push(t); spans.push({ k: 'tag', t: '#' + t }); return ' '; });
   let someday = false, evening = false;
-  s = s.replace(/\ssomeday\s/i, () => { someday = true; return ' '; });
-  if (/\s(tonight|this evening)\s/i.test(s)) { evening = true; s = s.replace(/\sthis evening\s/i, ' today '); }
+  s = s.replace(/\ssomeday\s/i, (m) => { someday = true; spans.push({ k: 'someday', t: m.trim() }); return ' '; });
+  const ev = s.match(/\s(tonight|this evening)\s/i);
+  if (ev) { evening = true; spans.push({ k: 'evening', t: ev[1] }); s = s.replace(/\sthis evening\s/i, ' \u0000today\u0000 '); }
   let deadline = null;
   const dm = s.match(/\s(?:by|due|deadline)\s+(.+?)\s*$/i);
   if (dm) {
     const r = parseQuick('x ' + dm[1], now);
-    if (r.hasDate && r.title === 'x') { deadline = dateKey(new Date(r.start)); s = s.slice(0, dm.index) + ' '; }
+    if (r.hasDate && r.title === 'x') { deadline = dateKey(new Date(r.start)); spans.push({ k: 'deadline', t: dm[0].trim() }); s = s.slice(0, dm.index) + ' '; }
   }
-  const r = parseQuick(s, now, 'New to-do');
-  const out = { title: r.title, tags, deadline, when: someday ? 'someday' : null, reminder: null, evening, notes: r.location ? `@ ${r.location}` : '', repeat };
+  const r = parseQuick(s.replace(/\u0000today\u0000/g, 'today'), now, 'New to-do');
+  // "this evening" was turned into "today" for the date parser; that span is already marked as evening
+  spans.push(...(r.spans || []).filter((x) => !(evening && /^(on\s)?(today|tonight)$/i.test(x.t))));
+  const out = { title: r.title, tags, deadline, when: someday ? 'someday' : null, reminder: null, evening, notes: r.location ? `@ ${r.location}` : '', repeat, spans };
   if (!someday && (r.hasDate || r.hasTime || evening)) out.when = dateKey(new Date(r.start));
   if (repeat && !out.when) {
     let d = sod(now);
@@ -214,6 +222,32 @@ function videoLink(e) {
   return null;
 }
 
+const NUMWORD_RE = '(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|an?)';
+/** Character ranges of recognised words in the text as typed: [{a, b, k}], sorted, not overlapping. */
+function hlRanges(raw, spans) {
+  const text = String(raw || ''), out = [];
+  for (const sp of spans || []) {
+    if (!sp.t) continue;
+    const pat = sp.t.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, '[-–—]').replace(/\d+/g, NUMWORD_RE)).join('\\s+');
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}#])(${pat})(?=$|[^\\p{L}\\p{N}])`, 'giu');
+    let m;
+    while ((m = re.exec(text))) {
+      const a = m.index + m[1].length, b = a + m[2].length;
+      if (!out.some((r) => a < r.b && b > r.a)) { out.push({ a, b, k: sp.k }); break; }
+      re.lastIndex = m.index + 1;
+    }
+  }
+  return out.sort((x, y) => x.a - y.a);
+}
+/** HTML of the text with recognised words wrapped in <mark class="k-…">. */
+function hlHTML(raw, spans) {
+  const text = String(raw || '');
+  const e = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let html = '', i = 0;
+  for (const r of hlRanges(text, spans)) { html += e(text.slice(i, r.a)) + `<mark class="k-${r.k}">${e(text.slice(r.a, r.b))}</mark>`; i = r.b; }
+  return html + e(text.slice(i));
+}
+
 /** Which built-in list a to-do shows in (Things rules). */
 function listOf(t, todayKey) {
   if (t.done || t.canceled) return 'logbook';
@@ -223,7 +257,7 @@ function listOf(t, todayKey) {
   return 'inbox';
 }
 
-if (!HAS_DOM) { module.exports = { parseQuick, parseTodo, videoLink, listOf, dateKey, nextRepeat, repeatLabel, numWords }; return; }
+if (!HAS_DOM) { module.exports = { parseQuick, parseTodo, videoLink, listOf, dateKey, nextRepeat, repeatLabel, numWords, hlRanges, hlHTML }; return; }
 
 // ───────────────────────── state ─────────────────────────
 const { $, esc, native, toast, showMenu } = window.SPX;
@@ -429,6 +463,9 @@ async function load() {
   document.addEventListener('drop', onDrop);
   document.addEventListener('dragend', onDragEnd);
   document.addEventListener('paste', onPaste, true);
+  // caret moves and horizontal scrolling inside a highlighted field
+  const follow = (e) => { const el = e.target; if (el && el.parentElement && el.parentElement.classList && el.parentElement.classList.contains('hlf')) { const m = el.parentElement.querySelector('.hlt'); if (m) m.style.transform = `translateX(${-el.scrollLeft}px)`; } };
+  ['keyup', 'scroll', 'select', 'mouseup', 'focus'].forEach((ev) => document.addEventListener(ev, follow, true));
   K.todos.forEach((t) => { delete t._new; t.check = t.check || []; t.tags = t.tags || []; });
   SEL = sod(new Date());
   VIEW = new Date(SEL.getFullYear(), SEL.getMonth(), 1);
@@ -496,7 +533,7 @@ function render() {
       <button class="ib" data-cl="prev" title="Previous month">${svg(IC.left)}</button>
       <button class="cal-title" data-cl="today" title="Go to today">${esc(VIEW.toLocaleDateString([], { month: 'long', year: 'numeric' }))}</button>
       <button class="ib" data-cl="next" title="Next month">${svg(IC.right)}</button><span class="cal-sp"></span>
-      <label class="search cal-add">${svg(IC.cals)}<input id="calq" placeholder="New event: Clinic tomorrow 1–5pm @ OPD" autocomplete="off" spellcheck="false"></label></div>
+      <label class="search cal-add">${svg(IC.cals)}${hlWrap('<input id="calq" placeholder="New event: Clinic tomorrow 1–5pm @ OPD" autocomplete="off" spellcheck="false">')}</label></div>
       <div id="calprev" class="cal-prev" hidden></div>` : ''}`;
   document.body.classList.toggle('cl-slim', !!K.slim);
   renderMain();
@@ -532,7 +569,7 @@ function renderMain() {
     <span><kbd>⌘N</kbd> new <kbd>⌘K</kbd> done <kbd>⌘F</kbd> find</span>`;
   if (EXP) {
     const card = main.querySelector(`.td.exp[data-todo="${EXP}"]`);
-    if (card) { autoGrow(card); const ti = card.querySelector('.td-title'); if (ti && !ti.value) ti.focus(); }
+    if (card) { autoGrow(card); const ti = card.querySelector('.td-title'); if (ti) { updateTitleHL(ti); if (!ti.value) ti.focus(); } }
   }
 }
 
@@ -803,7 +840,8 @@ function expandedHtml(t) {
   ].join('');
   return `<div class="td exp" data-todo="${t.id}">
     <div class="td-row"><button class="td-box ${t.done ? 'on' : ''}" data-tick="${t.id}">${t.done ? svg(IC.tick) : ''}</button>
-      <input class="td-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do" autocomplete="off"></div>
+      ${hlWrap(`<input class="td-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do  (try: call lab tomorrow 3pm #ward)" autocomplete="off" spellcheck="false">`, 'td-hl')}</div>
+    ${t._new ? '<div class="td-parse" hidden></div>' : ''}
     ${t.notes && !EDNOTES ? `<div class="td-md md" data-cl="editnotes" title="Click to edit">${mdNotes(t.notes)}</div>` : `<textarea class="td-notes" data-f="notes" placeholder="Notes (Markdown)" rows="1">${esc(t.notes || '')}</textarea>`}
     ${t.check.length ? `<div class="td-check">${t.check.map((c, i) => `<div class="ck ${c.done ? 'on' : ''}"><button class="ck-b" data-ck="${i}">${c.done ? svg(IC.tick) : ''}</button><input data-cki="${i}" value="${esc(c.t)}" placeholder="Item"></div>`).join('')}</div>` : ''}
     <div class="td-bar"><div class="td-chips">${chips}</div>
@@ -817,6 +855,46 @@ function expandedHtml(t) {
         <button class="ib" data-pick="move" title="Move to project">${svg(IC.move)}</button>
         <button class="ib" data-pick="delete" title="Delete">${svg(IC.trash)}</button>
       </div></div></div>`;
+}
+
+/** A single-line input that colours the words the parser recognised (Fantastical / Things style). */
+const hlWrap = (inputHtml, extra = '') => `<span class="hlf ${extra}"><span class="hlm" aria-hidden="true"></span>${inputHtml}</span>`;
+const HL_PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'wordSpacing', 'lineHeight', 'textTransform', 'paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom'];
+function syncHL(inp, spans) {
+  const m = inp && inp.parentElement && inp.parentElement.querySelector('.hlm');
+  if (!m) return;
+  if (!m.dataset.styled) {
+    const cs = getComputedStyle(inp);
+    HL_PROPS.forEach((k) => { m.style[k] = cs[k]; });
+    // the input's border sits inside its box too, so add it to the overlay's padding
+    for (const [pad, bw] of [['paddingLeft', 'borderLeftWidth'], ['paddingRight', 'borderRightWidth'], ['paddingTop', 'borderTopWidth'], ['paddingBottom', 'borderBottomWidth']]) m.style[pad] = `${parseFloat(cs[pad]) + parseFloat(cs[bw])}px`;
+    m.dataset.styled = '1';
+  }
+  m.innerHTML = `<span class="hlt">${hlHTML(inp.value, spans)}&#8203;</span>`;
+  m.firstChild.style.transform = `translateX(${-inp.scrollLeft}px)`;
+  inp.parentElement.classList.toggle('on', !!inp.value);
+}
+const KICON = { date: 'upcoming', time: 'bell', dur: 'upcoming', loc: 'pin', tag: 'tag', someday: 'someday', evening: 'evening', deadline: 'flag', repeat: 'rep' };
+/** Live summary under a new to-do's title: what will be set when you press Return. */
+function parseChips(p) {
+  const out = [];
+  if (p.when === 'someday') out.push(['someday', 'Someday']);
+  else if (isDateKey(p.when)) out.push([p.evening ? 'evening' : 'date', p.when === todayKey() ? (p.evening ? 'This Evening' : 'Today') : fmtDay(fromKey(p.when))]);
+  if (p.reminder) out.push(['time', `Reminder ${fmtTime(p.reminder)}`]);
+  if (p.deadline) out.push(['deadline', `Deadline ${shortDate(p.deadline)}`]);
+  if (p.repeat) out.push(['repeat', repeatLabel(p.repeat)]);
+  (p.tags || []).forEach((g) => out.push(['tag', g]));
+  if (p.notes && p.notes.startsWith('@ ')) out.push(['loc', p.notes.slice(2)]);
+  return out.map(([k, l]) => `<span class="pc k-${k}">${svg(IC[KICON[k]])}${esc(l)}</span>`).join('');
+}
+function updateTitleHL(inp) {
+  const t = todoById(EXP);
+  if (!inp || !t) return;
+  if (!t._new) { syncHL(inp, []); return; } // like Things, words are read when a to-do is first typed
+  const p = parseTodo(inp.value);
+  syncHL(inp, p.spans);
+  const box = inp.closest('.td').querySelector('.td-parse');
+  if (box) { box.innerHTML = inp.value.trim() ? parseChips(p) : ''; box.hidden = !box.innerHTML; }
 }
 
 function mdNotes(text) {
@@ -839,7 +917,7 @@ function pickDate(heading, initial, done) {
   const ov = document.createElement('div');
   ov.className = 'overlay';
   ov.innerHTML = `<div class="sheet"><div class="sh-h">${esc(heading)}</div>
-    <input class="sh-nat" placeholder="Type a date: tomorrow, in four days, next fri, dec 20" autocomplete="off" spellcheck="false">
+    ${hlWrap('<input class="sh-nat" placeholder="Type a date: tomorrow, in four days, next fri, dec 20" autocomplete="off" spellcheck="false">', 'nat')}
     <input class="sh-title" type="date" value="${esc(initial || todayKey())}">
     <div class="sheet-b"><span class="hint nat"></span><button class="btn" data-x="cancel">Cancel</button><button class="btn primary" data-x="ok">Set</button></div></div>`;
   document.body.appendChild(ov);
@@ -847,6 +925,7 @@ function pickDate(heading, initial, done) {
   nat.focus();
   nat.oninput = () => {
     const r = parseQuick('x ' + numWords(nat.value));
+    syncHL(nat, parseQuick(nat.value).spans);
     if (nat.value.trim() && r.hasDate) { inp.value = dateKey(new Date(r.start)); hint.textContent = fmtDay(new Date(r.start)); } else hint.textContent = '';
   };
   const close = (ok) => { ov.remove(); if (ok && inp.value) done(inp.value); };
@@ -1488,12 +1567,12 @@ function addFromURL(q) {
 function onInput(e) {
   if (!document.body.classList.contains('cal')) return;
   const el = e.target;
-  if (el.id === 'calq') { preview(); return; }
+  if (el.id === 'calq') { preview(); syncHL(el, parseQuick(el.value).spans); return; }
   if (el.id === 'clfind') { FIND = el.value; renderMain(); return; }
   if (el.dataset && el.dataset.p2 != null) { K.pane2 = el.value; save(); renderMain(); return; }
   const t = todoById(EXP);
   if (!t) return;
-  if (el.dataset.f) { t[el.dataset.f] = el.value; save(); if (el.tagName === 'TEXTAREA') { el.style.height = '0px'; el.style.height = el.scrollHeight + 'px'; } }
+  if (el.dataset.f) { t[el.dataset.f] = el.value; save(); if (el.tagName === 'TEXTAREA') { el.style.height = '0px'; el.style.height = el.scrollHeight + 'px'; } if (el.dataset.f === 'title') updateTitleHL(el); }
   else if (el.dataset.cki != null) { const c = t.check[+el.dataset.cki]; if (c) { c.t = el.value; save(); } }
 }
 
