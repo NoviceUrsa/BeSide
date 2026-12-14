@@ -109,7 +109,15 @@ enum Prefs {
     /// Modes shown in the tab bar, in their fixed order. Never empty.
     static var enabledModes: [PanelMode] {
         get {
-            guard let raw = d.stringArray(forKey: "modes.enabled") else { return PanelMode.allCases }
+            guard var raw = d.stringArray(forKey: "modes.enabled") else { return PanelMode.allCases }
+            // Modes added in an update start switched on once; choices about modes the user already had are kept.
+            let seen = d.stringArray(forKey: "modes.seen") ?? ["telegram", "notes", "clips", "calc", "calendar", "ai"]
+            let fresh = PanelMode.allCases.map(\.rawValue).filter { !seen.contains($0) }
+            if !fresh.isEmpty {
+                raw += fresh
+                d.set(raw, forKey: "modes.enabled")
+                d.set(seen + fresh, forKey: "modes.seen")
+            }
             let on = PanelMode.allCases.filter { raw.contains($0.rawValue) }
             return on.isEmpty ? [.notes] : on
         }
@@ -1089,10 +1097,11 @@ final class SettingsVC: NSViewController {
             let b = NSButton(checkboxWithTitle: modeLongTitles[m]!, target: self, action: #selector(toggleMode(_:)))
             b.tag = i
             b.state = on.contains(m) ? .on : .off
-            b.widthAnchor.constraint(equalToConstant: 108).isActive = true
+            b.widthAnchor.constraint(equalToConstant: 132).isActive = true
             return b
         }
-        let modes = NSGridView(views: stride(from: 0, to: boxes.count, by: 2).map { [boxes[$0], boxes[$0 + 1]] })
+        // two per row; an odd count leaves the last cell empty
+        let modes = NSGridView(views: stride(from: 0, to: boxes.count, by: 2).map { [boxes[$0], $0 + 1 < boxes.count ? boxes[$0 + 1] : NSGridCell.emptyContentView] })
         modes.rowSpacing = 5
         modes.columnSpacing = 6
         let mk = NSPopUpButton(frame: .zero, pullsDown: false)
