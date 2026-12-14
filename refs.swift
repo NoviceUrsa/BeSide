@@ -7,6 +7,7 @@
 //   Without the PDF, the Sanford button opens the official web edition in the panel.
 import Cocoa
 import PDFKit
+import Vision
 
 enum Refs {
     static let dir: URL = {
@@ -443,8 +444,18 @@ extension Refs {
 // MARK: - In-panel PDF page viewer
 final class KeyPDFView: PDFView {
     var onEscape: (() -> Void)?
+    var onRotate: (() -> Void)?
     override func keyDown(with e: NSEvent) {
         if e.keyCode == 53 || (e.keyCode == 33 && e.modifierFlags.contains(.command)) { onEscape?(); return } // Esc, ⌘[
+        if e.keyCode == 15 && e.modifierFlags.contains(.command) { onRotate?(); return } // ⌘R
+        if e.modifierFlags.contains(.command) {
+            switch e.keyCode {
+            case 24: zoomIn(nil); return                      // ⌘+ (⌘=)
+            case 27: zoomOut(nil); return                     // ⌘−
+            case 29: autoScales = true; return                // ⌘0 fit to width
+            default: break
+            }
+        }
         super.keyDown(with: e)
     }
 }
@@ -454,6 +465,103 @@ final class PDFRefView: NSView {
     private(set) var path = ""
     var onBack: (() -> Void)?
     private var cap: NSButton!
+    private var oriented = Set<Int>() // pages already turned upright (or turned by hand)
+    private var rotGen = 0
+
+    // MARK: Autorotation
+    /// The /Rotate value that shows this page with its text reading left to right, from the text layer; nil if unclear.
+    /// Works in page space, so it doesn't depend on the rotation the PDF already has.
+    static func upright(_ p: PDFPage) -> Int? {
+        guard let sel = p.selection(for: p.bounds(for: .mediaBox)) else { return nil }
+        var tall = 0, wide = 0, up = 0, down = 0, right = 0, left = 0
+        for l in sel.selectionsByLine() {
+            let b = l.bounds(for: p)
+            guard b.width > 1, b.height > 1 else { continue }
+            if b.height > b.width * 1.6 && b.height > 12 {
+                tall += 1
+                let lo = p.characterIndex(at: NSPoint(x: b.midX, y: b.minY + 2)), hi = p.characterIndex(at: NSPoint(x: b.midX, y: b.maxY - 2))
+                if lo >= 0, hi >= 0, lo != hi { if lo < hi { up += 1 } else { down += 1 } }
+            } else if b.width > b.height * 1.6 && b.width > 12 {
+                wide += 1
+                let a = p.characterIndex(at: NSPoint(x: b.minX + 2, y: b.midY)), z = p.characterIndex(at: NSPoint(x: b.maxX - 2, y: b.midY))
+                if a >= 0, z >= 0, a != z { if a < z { right += 1 } else { left += 1 } }
+            }
+        }
+        if tall >= 4 && tall > wide * 2 {
+            if up >= 3 && up > down * 2 { return 90 }   // reads bottom to top: turn clockwise
+            if down >= 3 && down > up * 2 { return 270 } // reads top to bottom: turn counter-clockwise
+            return nil
+        }
+        if wide >= 4 && wide > tall * 2 {
+            if right >= 3 && right > left * 2 { return 0 }
+            if left >= 3 && left > right * 2 { return 180 }
+        }
+        return nil
+    }
+    /// For pages without a text layer: read the page with on-device OCR in each orientation and keep the one that reads best.
+    static func uprightByOCR(_ p: PDFPage) -> Int? {
+        guard let ref = p.pageRef else { return nil }
+        let box = ref.getBoxRect(.mediaBox)
+        let scale = 1600 / max(box.width, box.height, 1)
+        let w = Int(box.width * scale), h = Int(box.height * scale)
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.setFillColor(.white); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.scaleBy(x: scale, y: scale); ctx.translateBy(x: -box.minX, y: -box.minY)
+        ctx.drawPDFPage(ref) // page space, without the PDF's own /Rotate
+        guard let img = ctx.makeImage() else { return nil }
+        var best: (Int, Double)? = nil, base = 0.0
+        for (o, rot) in [(CGImagePropertyOrientation.up, 0), (.right, 90), (.left, 270), (.down, 180)] {
+            let req = VNRecognizeTextRequest()
+            req.recognitionLevel = .fast
+            req.usesLanguageCorrection = false
+            try? VNImageRequestHandler(cgImage: img, orientation: o, options: [:]).perform([req])
+            let score = (req.results ?? []).reduce(0.0) { s, r in s + Double(r.topCandidates(1).first.map { Float($0.string.count) * $0.confidence } ?? 0) }
+            if rot == 0 { base = score }
+            if score > (best?.1 ?? 0) { best = (rot, score) }
+        }
+        guard let b = best, b.1 >= 40, b.0 == 0 || b.1 > base * 1.5 else { return nil }
+        return b.0
+    }
+    /// Turn one page upright now (used for the page being opened and its neighbours).
+    private func orient(_ i: Int) {
+        guard let d = pdf.document, i >= 0, i < d.pageCount, !oriented.contains(i), let p = d.page(at: i) else { return }
+        oriented.insert(i)
+        if let r = PDFRefView.upright(p), p.rotation != r { p.rotation = r }
+    }
+    /// Turn every page upright in the background (on a second copy of the document), then apply it without losing your place.
+    private func autoRotate(_ d: PDFDocument, _ url: URL) {
+        rotGen += 1
+        let gen = rotGen
+        DispatchQueue.global(qos: .utility).async {
+            guard let a = PDFDocument(url: url) else { return }
+            var rots: [Int: Int] = [:]
+            for i in 0..<a.pageCount {
+                autoreleasepool {
+                    guard let p = a.page(at: i) else { return }
+                    let letters = (p.string ?? "").unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
+                    if let r = letters >= 40 ? PDFRefView.upright(p) : PDFRefView.uprightByOCR(p) { rots[i] = r }
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.rotGen == gen, self.pdf.document === d else { return }
+                let dest = self.pdf.currentDestination
+                var changed = false
+                for (i, r) in rots where !self.oriented.contains(i) {
+                    if let p = d.page(at: i), p.rotation != r { p.rotation = r; changed = true }
+                    self.oriented.insert(i)
+                }
+                if changed { self.pdf.layoutDocumentView(); if let dd = dest { self.pdf.go(to: dd) } }
+            }
+        }
+    }
+    /// Turn the page on screen a quarter turn clockwise (for a page the automatic check got wrong).
+    @objc func rotateCurrent() {
+        guard let p = pdf.currentPage, let d = pdf.document else { return }
+        oriented.insert(d.index(for: p))
+        p.rotation = (p.rotation + 90) % 360
+        pdf.layoutDocumentView()
+        pdf.go(to: p)
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -464,9 +572,12 @@ final class PDFRefView: NSView {
         pdf.displaysPageBreaks = true
         pdf.backgroundColor = .windowBackgroundColor
         pdf.onEscape = { [weak self] in self?.onBack?() }
+        pdf.onRotate = { [weak self] in self?.rotateCurrent() }
         addSubview(pdf)
         cap = pill("", nil)
-        let bar = NSStackView(views: [pill("‹ BeSide", #selector(goBack)), pill("Open in Preview", #selector(openFile)), cap])
+        let turn = pill("↻", #selector(rotateCurrent))
+        turn.toolTip = "Rotate this page  ⌘R   (zoom: ⌘+ ⌘−, fit: ⌘0)"
+        let bar = NSStackView(views: [pill("‹ BeSide", #selector(goBack)), pill("Open in Preview", #selector(openFile)), turn, cap])
         bar.orientation = .horizontal
         bar.spacing = 6
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -503,12 +614,16 @@ final class PDFRefView: NSView {
         guard FileManager.default.fileExists(atPath: p), let d = PDFDocument(url: URL(fileURLWithPath: p)) else { return false }
         pdf.document = d
         path = p
+        oriented = []
+        autoRotate(d, URL(fileURLWithPath: p))
         return true
     }
 
     /// Go to a page and highlight the search words on it.
     func show(page i: Int, find: [String], caption: String) {
         guard let d = pdf.document, d.pageCount > 0, let pg = d.page(at: max(0, min(i, d.pageCount - 1))) else { return }
+        let at = d.index(for: pg)
+        for j in (at - 1)...(at + 1) { orient(j) }
         var sels: [PDFSelection] = []
         if let s = pg.string, !s.isEmpty {
             let ns = s as NSString

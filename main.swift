@@ -2085,6 +2085,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         var sel: Selector?
         // ⇧⌘ combinations (⇧⌘X strikethrough, ⇧⌘A archive, ⇧⌘R read-only…) go to the page, except redo.
         if shift && ch != "z" { return false }
+        // While a PDF page is open (Sanford), ⌘R turns the page and ⌘+ / ⌘− / ⌘0 zoom it.
+        if pdfOwner == Prefs.mode, let v = pdfRef, !v.isHidden {
+            switch ch {
+            case "r": v.rotateCurrent(); return true
+            case "=", "+": v.pdf.zoomIn(nil); return true
+            case "-": v.pdf.zoomOut(nil); return true
+            case "0": v.pdf.autoScales = true; return true
+            default: break
+            }
+        }
         switch ch {
         case "c": sel = #selector(NSText.copy(_:))
         case "v": sel = #selector(NSText.paste(_:))
