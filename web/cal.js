@@ -1775,6 +1775,8 @@ window.CAL = {
   flush() { collapse(); clearTimeout(saveT); if (K) native({ type: 'save', name: 'cal', data: JSON.stringify(K) }); },
   openTodo(id) { const t = todoById(id); if (!t) return; K.view = viewFor(t); FIND = ''; EXP = id; CUR = id; render(); },
   addFromURL(q) { if (K) addFromURL(q); },
+  /** From an event or agenda notification: Upcoming, on that day. */
+  showDay(ms) { if (!K || !(ms > 0)) return; if (K.view !== 'upcoming') go('upcoming'); select(new Date(ms)); },
   /** ⌘A from the panel: select the text when typing, otherwise every to-do in the list. */
   cmdA() {
     const a = document.activeElement;

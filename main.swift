@@ -645,6 +645,7 @@ final class LocalBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "load": replyHandler(Store.read(dataFile(str("name"))), nil)
         case "save":
             Store.write(dataFile(str("name")), str("data")); replyHandler(true, nil)
+            if str("name") == "cal" { CalAlerts.soon() } // hidden calendars and to-dos feed the agenda and event alerts
         case "linkMeta": LinkMeta.fetch(str("url")) { replyHandler($0, nil) }
         case "notify": app.postNotification(title: str("title"), body: str("body"), info: ["mode": "notes"]); replyHandler(true, nil)
         case "openURL":
@@ -678,7 +679,7 @@ final class LocalBridge: NSObject, WKScriptMessageHandlerWithReply {
             replyHandler(AXIsProcessTrustedWithOptions(opts), nil)
         case "setIgnored": Prefs.ignoredApps = d["list"] as? [String] ?? defaultIgnoredApps; replyHandler(true, nil)
         case "calStatus": replyHandler(Cal.status(), nil)
-        case "calRequest": Cal.request { replyHandler($0, nil) }
+        case "calRequest": Cal.request { replyHandler($0, nil); CalAlerts.soon() }
         case "calCalendars": replyHandler(Cal.status() == "full" ? Cal.calendars() : nil, nil)
         case "calEvents":
             replyHandler(Cal.status() == "full" ? Cal.events(from: d["from"] as? Double ?? 0, to: d["to"] as? Double ?? 0) : [], nil)
@@ -1108,6 +1109,20 @@ final class SettingsVC: NSViewController {
         barHover.state = Prefs.barHover ? .on : .off
         let borderless = NSButton(checkboxWithTitle: "Borderless (no glass frame)", target: self, action: #selector(borderless(_:)))
         borderless.state = Prefs.borderless ? .on : .off
+        // Notifications
+        let tgOn = NSButton(checkboxWithTitle: "Telegram messages", target: self, action: #selector(tgNotify(_:)))
+        tgOn.state = Prefs.tgNotify ? .on : .off
+        tgText.title = "Show message text"
+        tgText.setButtonType(.switch)
+        tgText.target = self; tgText.action = #selector(tgPreview(_:))
+        tgText.state = Prefs.tgPreview ? .on : .off
+        tgText.isEnabled = Prefs.tgNotify
+        tgText.toolTip = "Off: banners say only “New message”, so chat names and patient details don't show on screen."
+        let evPop = popup(CalAlerts.evOptions.map(\.0), selected: CalAlerts.evOptions.firstIndex { $0.1 == Prefs.evAlert } ?? 0, #selector(evAlert(_:)))
+        evPop.toolTip = "An alert before each timed event in the calendars shown in BeSide (separate from Calendar.app's own alerts)."
+        let agPop = popup(CalAlerts.agendaOptions.map(\.0), selected: CalAlerts.agendaOptions.firstIndex { $0.1 == Prefs.agendaAt } ?? 0, #selector(agenda(_:)))
+        agPop.toolTip = "A morning summary of the day's events, to-dos and deadlines."
+        let tgBox = NSStackView(views: [tgOn, tgText]); tgBox.orientation = .vertical; tgBox.alignment = .leading; tgBox.spacing = 4
         updateLabels()
 
         // Which modes appear in the tab bar (at least one stays on).
@@ -1143,6 +1158,9 @@ final class SettingsVC: NSViewController {
             [label("Tab bar"), bar],
             [NSGridCell.emptyContentView, barHover],
             [NSGridCell.emptyContentView, borderless],
+            [label("Notify"), tgBox],
+            [label("Events"), evPop],
+            [label("Day agenda"), agPop],
         ])
         grid.rowSpacing = 10
         grid.columnSpacing = 10
@@ -1151,6 +1169,8 @@ final class SettingsVC: NSViewController {
         for r in 0..<grid.numberOfRows { grid.row(at: r).yPlacement = .center }
         grid.row(at: 0).yPlacement = .top
         grid.row(at: 2).bottomPadding = 6
+        grid.row(at: 10).bottomPadding = 6
+        grid.row(at: 11).yPlacement = .top
 
         let title = NSTextField(labelWithString: "Panel")
         title.font = .boldSystemFont(ofSize: 13)
@@ -1189,6 +1209,17 @@ final class SettingsVC: NSViewController {
     @objc func barPos(_ s: NSSegmentedControl) { Prefs.barSide = s.selectedSegment == 1; app?.applyChrome() }
     @objc func barHover(_ b: NSButton) { Prefs.barHover = b.state == .on; app?.applyChrome() }
     @objc func borderless(_ b: NSButton) { Prefs.borderless = b.state == .on; app?.applyChrome() }
+    let tgText = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    func popup(_ titles: [String], selected: Int, _ action: Selector) -> NSPopUpButton {
+        let p = NSPopUpButton(frame: .zero, pullsDown: false)
+        p.addItems(withTitles: titles); p.selectItem(at: selected)
+        p.target = self; p.action = action; p.controlSize = .small
+        return p
+    }
+    @objc func tgNotify(_ b: NSButton) { Prefs.tgNotify = b.state == .on; tgText.isEnabled = Prefs.tgNotify }
+    @objc func tgPreview(_ b: NSButton) { Prefs.tgPreview = b.state == .on }
+    @objc func evAlert(_ p: NSPopUpButton) { Prefs.evAlert = CalAlerts.evOptions[max(0, p.indexOfSelectedItem)].1; CalAlerts.soon() }
+    @objc func agenda(_ p: NSPopUpButton) { Prefs.agendaAt = CalAlerts.agendaOptions[max(0, p.indexOfSelectedItem)].1; CalAlerts.soon() }
     @objc func toggleMode(_ b: NSButton) {
         let m = PanelMode.allCases[b.tag]
         if app?.setMode(m, enabled: b.state == .on) != true { b.state = .on; NSSound.beep() } // the last mode can't be turned off
@@ -1246,6 +1277,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var lastChange = NSPasteboard.general.changeCount
     var pendingClips: [[String: Any]] = []
     var localIsReady = false
+    var lastUnread = 0           // Telegram unread count from the page title
+    var lastShimAt = Date.distantPast // when Telegram Web last sent a notification
 
     var activeWebView: WKWebView {
         switch Prefs.mode {
@@ -1282,17 +1315,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         nc.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in self?.menuTracking = false }
         nc.addObserver(forName: .EKEventStoreChanged, object: Cal.store, queue: .main) { [weak self] _ in
             self?.callLocal("SP.calChanged", "")
+            CalAlerts.soon()
         }
 
         let un = UNUserNotificationCenter.current()
         un.delegate = self
         un.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        CalAlerts.start()
 
         // Developer aid: BESIDE_SNAPSHOT_DIR=/some/dir renders the settings popover and the tab bar to PNGs there, then exits
         // (without saving anything), so the native UI can be checked without screenshotting the screen.
         // Developer aid: BESIDE_IMPORT_RENAL=/path/to/book.pdf runs the Renal Drug Handbook import headless, prints the result, exits.
         if let pdf = ProcessInfo.processInfo.environment["BESIDE_IMPORT_RENAL"] {
             DispatchQueue.global().async { print(Refs.importRenal(URL(fileURLWithPath: pdf))); exit(0) }
+            return
+        }
+        // Developer aid: BESIDE_TEST_ALERTS=1 prints the alerts made from made-up events (no calendar access needed), exits.
+        if ProcessInfo.processInfo.environment["BESIDE_TEST_ALERTS"] != nil { CalAlerts.selfTest(); exit(0) }
+        // Developer aid: BESIDE_LIST_ALERTS=1 schedules the calendar alerts, prints when they fire (no titles), exits.
+        if ProcessInfo.processInfo.environment["BESIDE_LIST_ALERTS"] != nil {
+            CalAlerts.reschedule()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                UNUserNotificationCenter.current().getPendingNotificationRequests { reqs in
+                    let f = DateFormatter(); f.dateFormat = "EEE HH:mm"
+                    print("calendar access:", Cal.status(), "| alert lead:", Prefs.evAlert, "| agenda:", Prefs.agendaAt)
+                    for r in reqs.sorted(by: { $0.identifier < $1.identifier }) {
+                        let at = (r.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate().map(f.string) ?? "-"
+                        let kind = r.identifier.hasPrefix("ev-") ? "event" : r.identifier.hasPrefix("agenda-") ? "agenda" : "other"
+                        print(kind, at, r.content.categoryIdentifier, "body:", r.content.body.replacingOccurrences(of: #" · .*"#, with: " · …", options: .regularExpression))
+                    }
+                    exit(0)
+                }
+            }
             return
         }
         // Developer aid: BESIDE_IMPORT_SANFORD=/path/to/guide.pdf builds the Sanford index headless (into BESIDE_REFS_DIR if set), prints the result, exits.
@@ -2176,6 +2230,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             n = Int(t[r]) ?? 0
         }
         statusItem.button?.title = n > 0 ? " \(n)" : ""
+        // Backup alert: the unread count went up but Telegram Web sent no notification (e.g. muted in its own settings
+        // or the page was asleep). Wait a moment so a real notification for the same message wins.
+        let before = lastUnread
+        lastUnread = n
+        if n == 0 { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["tg-unread"]) }
+        guard n > before, Prefs.tgNotify else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self = self, self.lastUnread >= n, Date().timeIntervalSince(self.lastShimAt) > 8 else { return }
+            if self.visible && self.panel.isKeyWindow && Prefs.mode == .telegram { return }
+            self.postNotification(title: "Telegram", body: "\(self.lastUnread) unread message\(self.lastUnread == 1 ? "" : "s")",
+                                  info: ["mode": "telegram"], id: "tg-unread", thread: "telegram")
+        }
     }
 
     // MARK: Clipboard capture
@@ -2266,13 +2332,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     // MARK: Notifications
 
-    func postNotification(title: String, body: String, info: [String: String] = [:]) {
+    func postNotification(title: String, body: String, info: [String: String] = [:], id: String? = nil, thread: String? = nil) {
         let c = UNMutableNotificationContent()
         c.title = title
         c.body = body
         c.sound = .default
         c.userInfo = info
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+        if let t = thread { c.threadIdentifier = t } // grouped per chat / per source in Notification Center
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id ?? UUID().uuidString, content: c, trigger: nil))
     }
 
     func scheduleFileReminder(id: String, at: Double, title: String, body: String) {
@@ -2310,14 +2377,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             return
         }
         guard message.name == "notify", let d = message.body as? [String: Any] else { return }
+        lastShimAt = Date()
+        if !Prefs.tgNotify { return }
         if visible && panel.isKeyWindow && Prefs.mode == .telegram { return }
-        postNotification(title: d["title"] as? String ?? "Telegram", body: d["body"] as? String ?? "",
-                         info: ["mode": "telegram", "nid": (d["id"] as? String ?? "").filter(\.isNumber)])
+        let chat = d["title"] as? String ?? "Telegram"
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["tg-unread"])
+        postNotification(title: Prefs.tgPreview ? chat : "Telegram", body: Prefs.tgPreview ? (d["body"] as? String ?? "") : "New message",
+                         info: ["mode": "telegram", "nid": (d["id"] as? String ?? "").filter(\.isNumber)],
+                         thread: Prefs.tgPreview ? "tg-" + chat : "telegram")
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
+        if response.actionIdentifier == "snooze" { CalAlerts.snooze(response.notification); completionHandler(); return }
+        if response.actionIdentifier == "join", let s = info["join"] as? String, let u = URL(string: s) {
+            NSWorkspace.shared.open(u); completionHandler(); return
+        }
+        let day = info["day"] as? Double ?? 0
         let m = PanelMode(rawValue: info["mode"] as? String ?? "") ?? .telegram
         let nid = info["nid"] as? String ?? ""
         let todo = info["todo"] as? String ?? ""
@@ -2327,6 +2404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             self.show(mode: .sticky)
             if !todo.isEmpty { self.callLocal("SP.calOpenTodo", self.jsonString(todo)) }
             if !file.isEmpty { self.callLocal("SP.filesOpenItem", self.jsonString(file)) }
+            if day > 0 && todo.isEmpty { self.callLocal("SP.calShowDay", self.jsonString(day)) }
             if m == .telegram, !nid.isEmpty {
                 let js = "(function(){var n=window.__tsN&&window.__tsN['\(nid)'];if(n){try{if(n.onclick)n.onclick.call(n,{target:n,preventDefault:function(){}});n.dispatchEvent(new Event('click'));}catch(e){}}})()"
                 self.webView.evaluateJavaScript(js, completionHandler: nil)

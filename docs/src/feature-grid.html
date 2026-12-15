@@ -5,161 +5,176 @@
 <title>BeSide feature grid</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<!-- All content in this image is made up. -->
 <style>
-body{margin:0}
-a{color:#2b2bd2}a:hover{color:#1d1da8}
+html,body{margin:0;background:#e8e8ec}
+.g{width:1600px;height:900px;box-sizing:border-box;padding:24px;background:#e8e8ec;font-family:Inter,system-ui,sans-serif;display:grid;
+  grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:16px;
+  grid-template-areas:'panel modes modes tele math math' 'panel cal hero hero calc refs' 'clip cal hero hero calc refs' 'clip files files keys ray notif'}
+.t{background:#fff;border-radius:26px;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:18px;box-sizing:border-box}
+.cap{margin:0;font-size:17px;font-weight:600;color:#1d1d1f;text-align:center;line-height:1.25}
+.bar{height:6px;background:#d5d8e0;border-radius:3px}
+.pill{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:99px;white-space:nowrap}
+.key{width:42px;height:42px;border-radius:10px;background:#fff;border:1px solid #d6d6db;box-shadow:0 2px 0 #d6d6db;display:grid;place-items:center;font-size:18px;color:#1d1d1f}
+.mk{border-radius:4px;padding:0 2px}
+.box{width:13px;height:13px;border:1.6px solid #b9bcc4;border-radius:4px;flex:none}
+.banner{width:100%;box-sizing:border-box;background:rgba(246,246,248,.96);border:1px solid rgba(0,0,0,.07);border-radius:13px;box-shadow:0 3px 10px rgba(0,0,0,.08);padding:7px 10px;display:flex;gap:8px;align-items:center}
+.ic{width:22px;height:22px;border-radius:6px;background:#2b2bd2;flex:none;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700}
 </style>
-<style>html,body{margin:0;background:#e8e8ec}</style>
 </head>
 <body>
-<div style="width: 1600px; height: 900px; box-sizing: border-box; padding: 24px; background: #e8e8ec; font-family: Inter, system-ui, sans-serif; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 16px; grid-template-areas: 'panel modes modes tele math math' 'panel theme hero hero calc abg' 'clip clip hero hero calc press' 'clip clip hover pin chart ocr'">
+<div class="g">
 
-<section style="grid-area: panel; background: #fff; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 18px 20px">
-<div style="width: 100%; flex: 1; border-radius: 16px; background: #dfe3ea; position: relative; overflow: hidden">
-<div style="position: absolute; left: 12px; top: 16px; width: 56%; height: 40%; background: #fff; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.08)"></div>
-<div style="position: absolute; left: 22px; top: 54%; width: 44%; height: 30%; background: #f2f3f7; border-radius: 8px"></div>
-<div style="position: absolute; right: 6px; top: 8px; bottom: 8px; width: 46%; box-sizing: border-box; background: rgba(255,255,255,.9); border: 1px solid rgba(0,0,0,.08); border-radius: 12px; box-shadow: -8px 0 22px rgba(30,30,110,.22); padding: 8px; display: flex; flex-direction: column; gap: 7px">
-<div style="display: flex; gap: 3px; background: rgba(0,0,0,.06); border-radius: 6px; padding: 2px"><div style="flex: 1; height: 9px; background: #fff; border-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.15)"></div><div style="flex: 1; height: 9px"></div><div style="flex: 1; height: 9px"></div><div style="flex: 1; height: 9px"></div></div>
-<div style="height: 6px; width: 80%; background: #d5d8e0; border-radius: 3px"></div>
-<div style="display: flex; justify-content: space-between; align-items: center"><div style="height: 6px; width: 50%; background: #d5d8e0; border-radius: 3px"></div><div style="height: 9px; width: 28%; background: rgba(43,43,210,.18); border-radius: 4px"></div></div>
-<div style="display: flex; justify-content: space-between; align-items: center"><div style="height: 6px; width: 40%; background: #d5d8e0; border-radius: 3px"></div><div style="height: 9px; width: 24%; background: rgba(43,43,210,.18); border-radius: 4px"></div></div>
-<div style="height: 6px; width: 64%; background: #d5d8e0; border-radius: 3px"></div>
-<div style="height: 6px; width: 46%; background: rgba(15,138,69,.45); border-radius: 3px"></div>
+<section class="t" style="grid-area:panel;padding:20px 18px">
+<div style="width:100%;flex:1;border-radius:16px;background:#dfe3ea;position:relative;overflow:hidden">
+<div style="position:absolute;left:12px;top:16px;width:56%;height:40%;background:#fff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.08)"></div>
+<div style="position:absolute;left:22px;top:54%;width:44%;height:30%;background:#f2f3f7;border-radius:8px"></div>
+<div style="position:absolute;right:6px;top:8px;bottom:8px;width:46%;box-sizing:border-box;background:rgba(255,255,255,.9);border:1px solid rgba(0,0,0,.08);border-radius:12px;box-shadow:-8px 0 22px rgba(30,30,110,.22);padding:8px;display:flex;flex-direction:column;gap:7px">
+<div style="display:flex;gap:3px;background:rgba(0,0,0,.06);border-radius:6px;padding:2px"><div style="flex:1;height:9px;background:#fff;border-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.15)"></div><div style="flex:1;height:9px"></div><div style="flex:1;height:9px"></div><div style="flex:1;height:9px"></div></div>
+<div class="bar" style="width:80%"></div>
+<div style="display:flex;justify-content:space-between;align-items:center"><div class="bar" style="width:50%"></div><div style="height:9px;width:28%;background:rgba(43,43,210,.18);border-radius:4px"></div></div>
+<div style="display:flex;justify-content:space-between;align-items:center"><div class="bar" style="width:40%"></div><div style="height:9px;width:24%;background:rgba(43,43,210,.18);border-radius:4px"></div></div>
+<div class="bar" style="width:64%"></div>
+<div class="bar" style="width:46%;background:rgba(15,138,69,.45)"></div>
 </div>
-<svg aria-hidden="true" viewBox="0 0 24 24" style="position: absolute; right: 50%; top: 50%; width: 26px; height: 26px; margin-right: 4px; color: #2b2bd2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+<svg aria-hidden="true" viewBox="0 0 24 24" style="position:absolute;right:50%;top:50%;width:26px;height:26px;margin-right:4px;color:#2b2bd2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
 </div>
-<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f; text-align: center; line-height: 1.25">Slides in from<br>the screen edge</p>
+<p class="cap">Slides in from<br>the screen edge</p>
 </section>
 
-<section style="grid-area: modes; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 18px">
-<div style="display: flex; background: #ececef; border-radius: 12px; padding: 4px; gap: 4px; width: 94%; box-sizing: border-box">
-<div style="flex: 1; background: #fff; border-radius: 9px; box-shadow: 0 1px 3px rgba(0,0,0,.14); padding: 11px 0; text-align: center; font-size: 14px; font-weight: 600; color: #1d1d1f; white-space: nowrap">Telegram <span style="color: #8a8a8e; font-size: 11px; font-weight: 500">⌘1</span></div>
-<div style="flex: 1; padding: 11px 0; text-align: center; font-size: 14px; font-weight: 500; color: #6e6e73; white-space: nowrap">Notes <span style="font-size: 11px">⌘2</span></div>
-<div style="flex: 1; padding: 11px 0; text-align: center; font-size: 14px; font-weight: 500; color: #6e6e73; white-space: nowrap">Clipboard <span style="font-size: 11px">⌘3</span></div>
-<div style="flex: 1.15; padding: 11px 0; text-align: center; font-size: 14px; font-weight: 500; color: #6e6e73; white-space: nowrap">Calculators <span style="font-size: 11px">⌘4</span></div>
+<section class="t" style="grid-area:modes;gap:16px">
+<div style="display:flex;background:#ececef;border-radius:12px;padding:4px;gap:3px;width:100%;box-sizing:border-box">
+<div style="flex:1;background:#fff;border-radius:9px;box-shadow:0 1px 3px rgba(0,0,0,.14);padding:9px 0;text-align:center;font-size:12px;font-weight:600;color:#1d1d1f;white-space:nowrap">Telegram</div>
+<div style="flex:1;padding:9px 0;text-align:center;font-size:12px;font-weight:500;color:#6e6e73">Notes</div>
+<div style="flex:1;padding:9px 0;text-align:center;font-size:12px;font-weight:500;color:#6e6e73">Clipboard</div>
+<div style="flex:1;padding:9px 0;text-align:center;font-size:12px;font-weight:500;color:#6e6e73">Calcs</div>
+<div style="flex:1;padding:9px 0;text-align:center;font-size:12px;font-weight:500;color:#6e6e73">Calendar</div>
+<div style="flex:1;padding:9px 0;text-align:center;font-size:12px;font-weight:500;color:#6e6e73">Refs</div>
+<div style="flex:1;padding:9px 0;text-align:center;font-size:12px;font-weight:500;color:#6e6e73">Files</div>
 </div>
-<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Four modes, one panel</p>
+<p class="cap">Seven modes, one panel <span style="font-size:13px;font-weight:500;color:#8a8a8e">⌘1–⌘7</span></p>
 </section>
 
-<section style="grid-area: tele; background: #fff; border-radius: 26px; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 18px">
-<div style="align-self: flex-start; max-width: 88%; background: #ececef; color: #1d1d1f; font-size: 13px; line-height: 1.35; padding: 8px 12px; border-radius: 16px 16px 16px 5px">Bed 516 for repeat ABG po</div>
-<div style="align-self: flex-end; max-width: 80%; background: #2b2bd2; color: #fff; font-size: 13px; line-height: 1.35; padding: 8px 12px; border-radius: 16px 16px 5px 16px">Noted, thank you!</div>
-<p style="margin: 6px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f; text-align: center">Telegram on the side</p>
+<section class="t" style="grid-area:tele;align-items:stretch;gap:8px">
+<div style="align-self:flex-start;max-width:88%;background:#ececef;color:#1d1d1f;font-size:13px;line-height:1.35;padding:8px 12px;border-radius:16px 16px 16px 5px">Bed 516 for repeat ABG po</div>
+<div style="align-self:flex-end;max-width:80%;background:#2b2bd2;color:#fff;font-size:13px;line-height:1.35;padding:8px 12px;border-radius:16px 16px 5px 16px">Noted, thank you!</div>
+<p class="cap" style="margin-top:6px">Telegram on the side</p>
 </section>
 
-<section style="grid-area: math; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 18px 26px">
-<div style="width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 30px; font-size: 15px; color: #1d1d1f">
-<div style="display: flex; justify-content: space-between; align-items: center">rent = 25,000<span style="background: rgba(43,43,210,.1); color: #2b2bd2; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">25,000</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center">20% of 1,500<span style="background: rgba(43,43,210,.1); color: #2b2bd2; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">300</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center">5 km to mi<span style="background: rgba(43,43,210,.1); color: #2b2bd2; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">3.1069 mi</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center"><span style="color: #0f8a45; font-weight: 500">timer 25m</span><span style="background: rgba(15,138,69,.12); color: #0f7a3d; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">▶ 25:00</span></div>
-<div style="display: flex; align-items: center; gap: 8px"><span style="color: #2b2bd2">- [x]</span><span style="color: #8a8a8e; text-decoration: line-through">Repeat CBG</span></div>
-<div style="display: flex; justify-content: space-between; align-items: center"><span style="color: #0f8a45; font-weight: 500">sum</span><span style="background: rgba(43,43,210,.1); color: #2b2bd2; font-size: 13px; font-weight: 600; padding: 2px 9px; border-radius: 7px">430</span></div>
+<section class="t" style="grid-area:math;padding:18px 26px;gap:16px">
+<div style="width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 30px;font-size:15px;color:#1d1d1f">
+<div style="display:flex;justify-content:space-between;align-items:center">rent = 25,000<span style="background:rgba(43,43,210,.1);color:#2b2bd2;font-size:13px;font-weight:600;padding:2px 9px;border-radius:7px">25,000</span></div>
+<div style="display:flex;justify-content:space-between;align-items:center">20% of 1,500<span style="background:rgba(43,43,210,.1);color:#2b2bd2;font-size:13px;font-weight:600;padding:2px 9px;border-radius:7px">300</span></div>
+<div style="display:flex;justify-content:space-between;align-items:center">5 km to mi<span style="background:rgba(43,43,210,.1);color:#2b2bd2;font-size:13px;font-weight:600;padding:2px 9px;border-radius:7px">3.1069 mi</span></div>
+<div style="display:flex;justify-content:space-between;align-items:center"><span style="color:#0f8a45;font-weight:500">timer 25m</span><span style="background:rgba(15,138,69,.12);color:#0f7a3d;font-size:13px;font-weight:600;padding:2px 9px;border-radius:7px">▶ 25:00</span></div>
+<div style="display:flex;align-items:center;gap:8px"><span style="color:#2b2bd2">- [x]</span><span style="color:#8a8a8e;text-decoration:line-through">Repeat CBG</span></div>
+<div style="display:flex;justify-content:space-between;align-items:center"><span style="color:#0f8a45;font-weight:500">::sort</span><span style="background:rgba(43,43,210,.1);color:#2b2bd2;font-size:13px;font-weight:600;padding:2px 9px;border-radius:7px">↵</span></div>
 </div>
-<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Live math, checklists &amp; timers in Notes</p>
+<p class="cap">Live math, checklists, timers &amp; <span style="font-family:'JetBrains Mono',monospace;font-size:15px">::</span>commands in Notes</p>
 </section>
 
-<section style="grid-area: theme; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 18px">
-<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
-<div style="width: 42px; height: 42px; border-radius: 11px; background: #fbf8f1; color: #2b2a27; border: 1px solid rgba(0,0,0,.08); display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
-<div style="width: 42px; height: 42px; border-radius: 11px; background: #2b2bd2 radial-gradient(rgba(255,255,255,.32) 1px, transparent 1.4px) 0 0 / 5px 5px; color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
-<div style="width: 42px; height: 42px; border-radius: 11px; background: #121528; color: #d7dcff; display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
-<div style="width: 42px; height: 42px; border-radius: 11px; background: #eaf8f1; color: #1f3d33; border: 1px solid rgba(0,0,0,.06); display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
-<div style="width: 42px; height: 42px; border-radius: 11px; background: #fbfaf6 linear-gradient(rgba(70,120,200,.25) 1px, transparent 1px) 0 0 / 8px 8px; color: #2b2a27; border: 1px solid rgba(0,0,0,.08); display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
-<div style="width: 42px; height: 42px; border-radius: 11px; background: #282a36; color: #f8f8f2; display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
-<div style="width: 42px; height: 42px; border-radius: 11px; background: #f3e9d6; color: #4a3b28; display: grid; place-items: center; font-size: 14px; font-weight: 600">Aa</div>
-<div style="width: 42px; height: 42px; border-radius: 11px; background: #0a0f0a; color: #3dff7a; display: grid; place-items: center; font-size: 13px; font-weight: 600; font-family: 'JetBrains Mono', monospace">Aa</div>
-</div>
-<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">15 note themes</p>
+<section class="t" style="grid-area:cal;align-items:stretch;justify-content:flex-start;gap:9px;padding:18px 16px">
+<div style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#1d1d1f"><span style="width:3px;height:16px;background:#e0483e;border-radius:2px"></span><span style="color:#6e6e73;width:44px">all-day</span>Ward duty</div>
+<div style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#1d1d1f"><span style="width:3px;height:16px;background:#1b6ef3;border-radius:2px"></span><span style="color:#6e6e73;width:44px">1:00</span>Journal club<span class="pill" style="margin-left:auto;background:#1b6ef3;color:#fff">Meet</span></div>
+<div style="height:1px;background:#ececef;margin:2px 0"></div>
+<div style="background:#f2f2f7;border-radius:9px;padding:7px 8px;font-size:12px;color:#1d1d1f;white-space:nowrap">Call lab <span class="mk" style="background:rgba(10,132,255,.16);color:#0a63c9">tomorrow 3pm</span> <span class="mk" style="background:rgba(120,120,128,.18)">#ward</span></div>
+<div style="display:flex;gap:4px;flex-wrap:wrap"><span class="pill" style="background:rgba(10,132,255,.14);color:#0a63c9">Tomorrow</span><span class="pill" style="background:rgba(10,132,255,.14);color:#0a63c9">⏰ 3:00 PM</span><span class="pill" style="background:rgba(120,120,128,.16);color:#3a3a3c">ward</span></div>
+<div style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#1d1d1f;background:#ebeefe;border-radius:8px;padding:5px 6px;box-shadow:inset 0 0 0 1.5px rgba(43,43,210,.45)"><span class="box"></span>Refer to nephro</div>
+<div style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#1d1d1f;padding:0 6px"><span class="box"></span>Update census sheet<span class="pill" style="margin-left:auto;background:#fde2e2;color:#b42318">2 days left</span></div>
+<div style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#8a8a8e;padding:0 6px"><span class="box" style="background:#2b2bd2;border-color:#2b2bd2"></span><s>Pay rent</s><span style="margin-left:auto;font-size:11px">↻ monthly</span></div>
+<p class="cap" style="margin-top:auto">Calendar &amp;<br>Things-style to-dos</p>
 </section>
 
-<section style="grid-area: hero; background: #2b2bd2; border-radius: 26px; position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px">
-<div aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.6) 1.5px, transparent 2px); background-size: 9px 9px; -webkit-mask-image: radial-gradient(circle at 88% 16%, #000 0%, rgba(0,0,0,.5) 22%, transparent 48%); mask-image: radial-gradient(circle at 88% 16%, #000 0%, rgba(0,0,0,.5) 22%, transparent 48%)"></div>
-<div aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.45) 1.2px, transparent 1.7px); background-size: 7px 7px; -webkit-mask-image: radial-gradient(ellipse at 8% 96%, #000 0%, transparent 42%); mask-image: radial-gradient(ellipse at 8% 96%, #000 0%, transparent 42%)"></div>
-<svg aria-hidden="true" viewBox="0 0 500 420" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M310 0 C 360 150, 470 190, 500 330 L 500 0 Z" fill="rgba(255,255,255,.09)"/><path d="M0 300 C 120 280, 190 360, 230 420 L 0 420 Z" fill="rgba(10,10,90,.22)"/></svg>
-<h1 style="position: relative; margin: 0; font-size: 78px; font-weight: 700; letter-spacing: -0.035em; color: #fff; line-height: 1">BeSide</h1>
-<p style="position: relative; margin: 0; font-size: 16px; font-weight: 500; color: rgba(255,255,255,.9); letter-spacing: .01em">Telegram · Notes · Clipboard · Calculators</p>
-<p style="position: relative; margin: 0; font-size: 13px; font-weight: 500; color: rgba(255,255,255,.75)">for macOS</p>
+<section style="grid-area:hero;background:#2b2bd2;border-radius:26px;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+<div aria-hidden="true" style="position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.6) 1.5px,transparent 2px);background-size:9px 9px;-webkit-mask-image:radial-gradient(circle at 88% 16%,#000 0%,rgba(0,0,0,.5) 22%,transparent 48%);mask-image:radial-gradient(circle at 88% 16%,#000 0%,rgba(0,0,0,.5) 22%,transparent 48%)"></div>
+<div aria-hidden="true" style="position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.45) 1.2px,transparent 1.7px);background-size:7px 7px;-webkit-mask-image:radial-gradient(ellipse at 8% 96%,#000 0%,transparent 42%);mask-image:radial-gradient(ellipse at 8% 96%,#000 0%,transparent 42%)"></div>
+<svg aria-hidden="true" viewBox="0 0 500 420" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><path d="M310 0 C 360 150, 470 190, 500 330 L 500 0 Z" fill="rgba(255,255,255,.09)"/><path d="M0 300 C 120 280, 190 360, 230 420 L 0 420 Z" fill="rgba(10,10,90,.22)"/></svg>
+<h1 style="position:relative;margin:0;font-size:78px;font-weight:700;letter-spacing:-0.035em;color:#fff;line-height:1">BeSide</h1>
+<p style="position:relative;margin:0;font-size:16px;font-weight:500;color:rgba(255,255,255,.9);letter-spacing:.01em;text-align:center;line-height:1.5">Telegram · Notes · Clipboard · Calculators<br>Calendar &amp; to-dos · Med References · Files</p>
+<p style="position:relative;margin:0;font-size:13px;font-weight:500;color:rgba(255,255,255,.75)">for macOS · Apple silicon</p>
 </section>
 
-<section style="grid-area: calc; background: #0c0c0e; border-radius: 26px; display: flex; flex-direction: column; gap: 14px; padding: 14px 14px 18px">
-<div style="position: relative; overflow: hidden; background: #2b2bd2; border-radius: 22px; padding: 16px 16px 18px; color: #fff">
-<div aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.55) 1.2px, transparent 1.7px); background-size: 6px 6px; -webkit-mask-image: radial-gradient(circle at 100% 100%, #000 0%, transparent 60%); mask-image: radial-gradient(circle at 100% 100%, #000 0%, transparent 60%)"></div>
-<div style="position: relative; font-size: 10px; letter-spacing: .1em; font-weight: 600; opacity: .85">CORRECTED CALCIUM</div>
-<div style="position: relative; font-size: 52px; font-weight: 200; letter-spacing: -0.02em; line-height: 1.05; margin-top: 6px">2.23<span style="font-size: 13px; font-weight: 400; margin-left: 6px">mmol/L</span></div>
-<div style="position: relative; display: inline-block; margin-top: 8px; background: rgba(10,10,60,.5); padding: 4px 9px; border-radius: 10px; font-size: 11.5px"><span style="color: #7ef0a6">●</span> Within 2.10–2.60</div>
+<section style="grid-area:calc;background:#0c0c0e;border-radius:26px;display:flex;flex-direction:column;gap:14px;padding:14px 14px 18px">
+<div style="position:relative;overflow:hidden;background:#2b2bd2;border-radius:22px;padding:16px 16px 18px;color:#fff">
+<div aria-hidden="true" style="position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.55) 1.2px,transparent 1.7px);background-size:6px 6px;-webkit-mask-image:radial-gradient(circle at 100% 100%,#000 0%,transparent 60%);mask-image:radial-gradient(circle at 100% 100%,#000 0%,transparent 60%)"></div>
+<div style="position:relative;font-size:10px;letter-spacing:.1em;font-weight:600;opacity:.85">VANCOMYCIN · AUC DOSING</div>
+<div style="position:relative;font-size:40px;font-weight:200;letter-spacing:-0.02em;line-height:1.05;margin-top:6px">1250 mg<span style="font-size:13px;font-weight:400;margin-left:6px">q12h</span></div>
+<div style="position:relative;display:inline-block;margin-top:8px;background:rgba(10,10,60,.5);padding:4px 9px;border-radius:10px;font-size:11.5px"><span style="color:#7ef0a6">●</span> AUC 527 · target 400–600</div>
 </div>
-<div style="display: flex; flex-wrap: wrap; gap: 6px">
-<span style="background: #26262b; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">Wells PE</span>
-<span style="background: #857a6e; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">PLASMIC</span>
-<span style="background: #26262b; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">IVC CI</span>
-<span style="background: #26262b; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">SOFA</span>
-<span style="background: #857a6e; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">MELD 3.0</span>
-<span style="background: #26262b; color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 13px">eGFR</span>
+<div style="display:flex;flex-wrap:wrap;gap:6px">
+<span style="background:#857a6e;color:#fff;font-size:12px;padding:5px 10px;border-radius:13px">AHA PREVENT</span>
+<span style="background:#26262b;color:#fff;font-size:12px;padding:5px 10px;border-radius:13px">Wells PE</span>
+<span style="background:#26262b;color:#fff;font-size:12px;padding:5px 10px;border-radius:13px">PLASMIC</span>
+<span style="background:#857a6e;color:#fff;font-size:12px;padding:5px 10px;border-radius:13px">MELD 3.0</span>
+<span style="background:#26262b;color:#fff;font-size:12px;padding:5px 10px;border-radius:13px">ABG</span>
+<span style="background:#26262b;color:#fff;font-size:12px;padding:5px 10px;border-radius:13px">Pressors</span>
+<span style="background:#26262b;color:#fff;font-size:12px;padding:5px 10px;border-radius:13px">SOFA</span>
 </div>
-<p style="margin: auto 0 0; font-size: 17px; font-weight: 600; color: #fff; text-align: center; line-height: 1.25">46 clinical<br>calculators</p>
+<p style="margin:auto 0 0;font-size:17px;font-weight:600;color:#fff;text-align:center;line-height:1.25">107 calculators<br><span style="font-weight:500;font-size:14px;color:#c9c9d6">+ all 884 of MDCalc</span></p>
 </section>
 
-<section style="grid-area: abg; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px">
-<div style="font-size: 40px; font-weight: 300; color: #2b2bd2; letter-spacing: -0.02em; line-height: 1">7.25 <span style="font-size: 13px; font-weight: 500; color: #6e6e73">pH</span></div>
-<div style="font-size: 12.5px; color: #3a3a3c; text-align: center; line-height: 1.4">High anion gap metabolic acidosis · appropriately compensated</div>
-<p style="margin: 8px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f">ABG interpretation</p>
+<section class="t" style="grid-area:refs;align-items:stretch;justify-content:flex-start;gap:9px;padding:18px 16px">
+<div style="display:flex;gap:7px;align-items:center;background:#f2f2f7;border-radius:10px;padding:7px 9px;font-size:13px;color:#1d1d1f"><svg viewBox="0 0 24 24" style="width:14px;height:14px" fill="none" stroke="#8a8a8e" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>vancomycin</div>
+<div style="border:1px solid #ececef;border-radius:11px;padding:8px 9px;display:flex;flex-direction:column;gap:6px">
+<div style="font-size:13px;font-weight:650;color:#1d1d1f">Vancomycin</div>
+<div style="display:flex;gap:4px"><span class="pill" style="background:#e8eefb;color:#2364d2">Renal</span><span class="pill" style="background:#f7ebe4;color:#b4532a">LiverTox</span><span class="pill" style="background:#e1f3ea;color:#1f7a5a">Sanford</span></div>
+</div>
+<div style="display:flex;gap:6px;align-items:center;font-size:11.5px;color:#6e6e73">CrCl <span style="background:#f2f2f7;border-radius:6px;padding:2px 7px;font-weight:700;color:#1d1d1f">35</span> mL/min<span class="pill" style="margin-left:auto;background:#1d1d1f;color:#fff">HD</span></div>
+<div style="border:1px solid #ececef;border-radius:10px;overflow:hidden;font-size:11px">
+<div style="display:flex;gap:8px;padding:6px 8px;align-items:center"><b style="width:40px">&gt;50</b><div class="bar" style="flex:1"></div></div>
+<div style="display:flex;gap:8px;padding:6px 8px;align-items:center;background:#fff6d6;box-shadow:inset 3px 0 0 #e2a33a;border-top:1px solid #ececef"><b style="width:40px">20–50</b><div class="bar" style="flex:1;background:#d9c99a"></div></div>
+<div style="display:flex;gap:8px;padding:6px 8px;align-items:center;border-top:1px solid #ececef"><b style="width:40px">&lt;20</b><div class="bar" style="flex:1"></div></div>
+</div>
+<div style="font-size:11px;color:#6e6e73;line-height:1.35">Your own Renal Drug Handbook &amp; Sanford PDFs, indexed on your Mac</div>
+<p class="cap" style="margin-top:auto">Renal dosing, LiverTox<br>&amp; Sanford</p>
 </section>
 
-<section style="grid-area: press; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px">
-<div style="font-size: 40px; font-weight: 300; color: #1d1d1f; letter-spacing: -0.02em; line-height: 1">0.038 <span style="font-size: 13px; font-weight: 500; color: #6e6e73">mcg/kg/min</span></div>
-<div style="font-size: 12.5px; color: #3a3a3c; text-align: center">Norepinephrine 4 mg/250 mL @ 10 mL/h · 70 kg</div>
-<p style="margin: 8px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f; text-align: center">Pressors in mkm &amp; U/min</p>
+<section class="t" style="grid-area:clip;gap:12px;padding:16px 14px">
+<div style="width:100%;border-radius:13px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.14)">
+<div style="background:#1c1c1e;color:#fff;padding:6px 10px;display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12.5px">Text</b><span style="font-size:10px;opacity:.8">2 min ago</span></div>
+<div style="background:#ececee;padding:8px 10px;font-size:11.5px;line-height:1.4;color:#1d1d1f">Admitting Dx: CAP-HR<br>Plan: Ceftriaxone 2 g IV OD</div>
+</div>
+<div style="width:100%;border-radius:13px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.14)">
+<div style="background:#2fb14d;color:#fff;padding:6px 10px;display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12.5px">Link</b><span style="font-size:10px;opacity:.85">just now</span></div>
+<div style="background:#fff;padding:7px 10px"><div style="font-size:11px;font-weight:700;color:#1d1d1f">PLASMIC score study</div><div style="font-size:10px;color:#6e6e73">pubmed.ncbi.nlm.nih.gov</div></div>
+</div>
+<div style="width:100%;border-radius:13px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.14)">
+<div style="background:#ff3b30;color:#fff;padding:6px 10px;display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:12.5px">Image</b><span style="font-size:10px;opacity:.85">1 hour ago</span></div>
+<div style="height:40px;background:#2b2bd2 radial-gradient(rgba(255,255,255,.5) 1.3px,transparent 1.8px) 0 0 / 7px 7px"></div>
+</div>
+<p class="cap" style="margin-top:auto">Clipboard history<br>&amp; pinboards</p>
 </section>
 
-<section style="grid-area: clip; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 18px">
-<div style="display: flex; gap: 12px">
-<div style="width: 140px; height: 196px; border-radius: 15px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 2px 10px rgba(0,0,0,.14)">
-<div style="background: #1c1c1e; color: #fff; padding: 8px 11px; height: 44px; box-sizing: border-box"><div style="font-size: 13px; font-weight: 700">Text</div><div style="font-size: 10.5px; opacity: .8">2 min ago</div></div>
-<div style="flex: 1; background: #ececee; padding: 9px 11px; font-size: 11.5px; line-height: 1.4; color: #1d1d1f">Admitting Dx: CAP-HR<br>Plan: Ceftriaxone 2 g IV OD</div>
-<div style="background: #fff; padding: 6px 0 8px; font-size: 10.5px; color: #6e6e73; text-align: center">47 characters</div>
-</div>
-<div style="width: 140px; height: 196px; border-radius: 15px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 2px 10px rgba(0,0,0,.14)">
-<div style="background: #2fb14d; color: #fff; padding: 8px 11px; height: 44px; box-sizing: border-box"><div style="font-size: 13px; font-weight: 700">Link</div><div style="font-size: 10.5px; opacity: .85">just now</div></div>
-<div style="flex: 1; background: #e3f5e8; display: grid; place-items: center; font-size: 38px; font-weight: 700; color: rgba(47,177,77,.6)">P</div>
-<div style="background: #fff; padding: 6px 10px 8px"><div style="font-size: 11px; font-weight: 700; color: #1d1d1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">PLASMIC score study</div><div style="font-size: 10px; color: #6e6e73; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">pubmed.ncbi.nlm.nih.gov</div></div>
-</div>
-<div style="width: 140px; height: 196px; border-radius: 15px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 2px 10px rgba(0,0,0,.14)">
-<div style="background: #ff3b30; color: #fff; padding: 8px 11px; height: 44px; box-sizing: border-box"><div style="font-size: 13px; font-weight: 700">Image</div><div style="font-size: 10.5px; opacity: .85">1 hour ago</div></div>
-<div style="flex: 1; position: relative; background: #2b2bd2 radial-gradient(rgba(255,255,255,.5) 1.3px, transparent 1.8px) 0 0 / 7px 7px">
-<div style="position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); background: rgba(0,0,0,.5); color: #fff; font-size: 10px; padding: 2px 7px; border-radius: 6px; white-space: nowrap">1890 × 1890</div>
+<section class="t" style="grid-area:files;flex-direction:row;gap:18px;padding:18px 22px">
+<div style="flex:1;display:flex;flex-direction:column;gap:9px;min-width:0">
+<div style="display:flex;gap:7px;align-items:center;background:#f2f2f7;border-radius:10px;padding:7px 9px;font-size:13px;color:#1d1d1f"><svg viewBox="0 0 24 24" style="width:14px;height:14px" fill="none" stroke="#8a8a8e" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>receipt december</div>
+<div style="display:flex;gap:8px">
+<div style="flex:1;border-radius:10px;background:#f6f6f8;padding:8px;display:flex;flex-direction:column;gap:5px"><span class="pill" style="align-self:flex-start;background:#fde2e2;color:#b42318">PDF</span><div style="font-size:11px;font-weight:650;color:#1d1d1f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Scan_1211.pdf</div><div style="font-size:10px;color:#6e6e73">“…<span class="mk" style="background:#fff1a8">Receipt</span> · Dec 11…”</div></div>
+<div style="flex:1;border-radius:10px;background:#f6f6f8;padding:8px;display:flex;flex-direction:column;gap:5px"><span class="pill" style="align-self:flex-start;background:#e8eefb;color:#2364d2">Image</span><div style="font-size:11px;font-weight:650;color:#1d1d1f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">IMG_2041.jpg</div><div style="font-size:10px;color:#6e6e73">text found in photo</div></div>
+<div style="flex:1;border-radius:10px;background:#f6f6f8;padding:8px;display:flex;flex-direction:column;gap:5px"><span class="pill" style="align-self:flex-start;background:#efe7fb;color:#7a3fc2">Audio</span><div style="font-size:11px;font-weight:650;color:#1d1d1f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Lecture.m4a</div><div style="font-size:10px;color:#6e6e73">transcribed on device</div></div>
 </div>
 </div>
-</div>
-<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Clipboard history &amp; pinboards</p>
+<p class="cap" style="width:150px;flex:none;text-align:left">Find files by what's inside them</p>
 </section>
 
-<section style="grid-area: hover; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 18px">
-<div style="display: flex; gap: 8px">
-<div style="width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid #d6d6db; box-shadow: 0 2px 0 #d6d6db; display: grid; place-items: center; font-size: 19px; color: #1d1d1f">⌃</div>
-<div style="width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid #d6d6db; box-shadow: 0 2px 0 #d6d6db; display: grid; place-items: center; font-size: 19px; color: #1d1d1f">⌥</div>
-<div style="width: 44px; height: 44px; border-radius: 10px; background: #fff; border: 1px solid #d6d6db; box-shadow: 0 2px 0 #d6d6db; display: grid; place-items: center; font-size: 17px; font-weight: 600; color: #1d1d1f">T</div>
+<section class="t" style="grid-area:keys;gap:12px">
+<div style="display:flex;gap:6px"><div class="key">↑</div><div class="key">↓</div><div class="key" style="font-size:15px">↵</div><div class="key" style="font-weight:600">?</div></div>
+<div style="font-size:12px;color:#6e6e73">⌃⌥ hotkeys or push to the edge</div>
+<p class="cap" style="margin:0">Keyboard-first</p>
+</section>
+
+<section class="t" style="grid-area:ray;gap:12px;padding:18px 14px">
+<div style="width:100%;border-radius:12px;background:#1c1c1e;padding:8px 10px;box-sizing:border-box;display:flex;flex-direction:column;gap:7px">
+<div style="font-size:12px;color:#fff">PREVENT<span style="color:#8a8a8e">|</span></div>
+<div style="display:flex;align-items:center;gap:7px;background:#2c2c30;border-radius:7px;padding:5px 7px;font-size:11px;color:#fff"><span class="ic" style="width:16px;height:16px;border-radius:4px;font-size:9px">B</span>AHA PREVENT<span style="margin-left:auto;color:#8a8a8e;font-size:10px">Open in BeSide</span></div>
 </div>
-<div style="font-size: 12px; color: #6e6e73">or push the pointer to the edge</div>
-<p style="margin: 4px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Hotkey or hover</p>
+<p class="cap">Raycast &amp; <span style="font-family:'JetBrains Mono',monospace;font-size:14px">beside://</span></p>
 </section>
 
-<section style="grid-area: pin; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 18px">
-<div style="width: 64px; height: 64px; border-radius: 50%; background: #2b2bd2; display: grid; place-items: center">
-<svg aria-hidden="true" viewBox="0 0 24 24" style="width: 30px; height: 30px" fill="#fff" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
-</div>
-<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Pin on top</p>
-</section>
-
-<section style="grid-area: chart; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 18px 14px">
-<div style="background: #f2f2f7; border-radius: 10px; padding: 8px 10px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #1d1d1f; white-space: nowrap">Ca 1.95 (cCa 2.23) Alb 26</div>
-<div style="background: #f2f2f7; border-radius: 10px; padding: 8px 10px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #1d1d1f; white-space: nowrap">Crea 150 (eGFR 32)</div>
-<p style="margin: 8px 0 0; font-size: 17px; font-weight: 600; color: #1d1d1f">Copy as a chart line</p>
-</section>
-
-<section style="grid-area: ocr; background: #fff; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 18px">
-<svg aria-hidden="true" viewBox="0 0 64 64" style="width: 64px; height: 64px" fill="none" stroke="#2b2bd2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18V10a4 4 0 0 1 4-4h8M46 6h8a4 4 0 0 1 4 4v8M58 46v8a4 4 0 0 1-4 4h-8M18 58h-8a4 4 0 0 1-4-4v-8"/><path d="M20 24h24M20 32h24M20 40h14"/></svg>
-<p style="margin: 0; font-size: 17px; font-weight: 600; color: #1d1d1f; text-align: center">Text from screenshots</p>
+<section class="t" style="grid-area:notif;gap:8px;padding:16px 12px">
+<div class="banner"><span class="ic">B</span><div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:700;color:#1d1d1f">Journal club</div><div style="font-size:10px;color:#3a3a3c;white-space:nowrap">In 10 min · 1:00 PM</div></div><span class="pill" style="background:#e3e3e8;color:#1d1d1f">Join</span></div>
+<div class="banner"><span class="ic" style="background:#2aabee">T</span><div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:700;color:#1d1d1f">Telegram</div><div style="font-size:10px;color:#3a3a3c">New message</div></div></div>
+<p class="cap" style="margin-top:4px">Notifications</p>
 </section>
 
 </div>

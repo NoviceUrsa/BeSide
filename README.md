@@ -39,7 +39,9 @@
 
 ### ⌘1 · Telegram
 - Telegram Web in the panel, signed in once and kept across launches.
-- Desktop notifications and an unread count.
+- **Notifications** for new messages, grouped by chat; click one to open that chat. Telegram keeps running in the background while the panel is hidden, and if a message raises the unread count without a notification (for example a chat muted in Telegram), BeSide shows a short “N unread messages” alert instead.
+  - Settings › Notify: turn Telegram notifications off, or turn off **Show message text** so banners say only “New message” (no chat names or patient details on screen).
+- An unread count in the menu bar.
 
 ### ⌘2 · Notes (Sidenotes / Antinote-style)
 - A board of notes with folders, pins, colours, folding, drag-to-reorder and swipe actions.
@@ -125,6 +127,7 @@ Your events and a to-do planner side by side.
 - Upcoming has a month grid with coloured dots, and a two-week agenda that mixes events, to-dos and deadlines.
   - Ongoing events are marked **Now**; past events are dimmed.
   - Zoom, Meet, Teams and Webex links get a **Join** button.
+- **Notifications:** an alert before each timed event in the calendars shown in BeSide (at the start time, or 5, 10, 15, 30 or 60 minutes before; set in Settings › Events), with **Join** for video calls and **Remind me in 5 min**. Declined, cancelled and all-day events are skipped. An optional **Day agenda** (Settings › Day agenda) arrives each morning with the day's events, to-dos, overdue items and deadlines. Click a notification to open that day in Upcoming. These are separate from Calendar.app's own alerts.
 - **Quick add in plain words**, with a live preview before you press ↵. For example:
   - `Clinic tomorrow 1-5pm @ OPD`
   - `Grand rounds next mon 8am for 2h`

@@ -2131,6 +2131,7 @@ window.SP = {
   calChanged() { if (window.CAL) window.CAL.changed(); },
   /** A to-do reminder was clicked. */
   calOpenTodo(id) { if (window.CAL) window.CAL.openTodo(id); },
+  calShowDay(ms) { if (window.CAL) window.CAL.showDay(ms); },
   /** Files mode: the index changed / a file reminder was clicked / beside://files?q= */
   filesChanged() { if (window.FILES) window.FILES.changed(); },
   filesOpenItem(id) { if (window.FILES) window.FILES.openItem(id); },
