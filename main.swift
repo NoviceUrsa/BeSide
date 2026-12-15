@@ -1320,7 +1320,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
         let un = UNUserNotificationCenter.current()
         un.delegate = self
-        un.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        un.requestAuthorization(options: [.alert, .sound, .badge]) { ok, err in
+            NSLog("BeSide: notification authorization granted=\(ok) error=\(String(describing: err))")
+            un.getNotificationSettings { s in
+                NSLog("BeSide: notification settings auth=\(s.authorizationStatus.rawValue) alert=\(s.alertSetting.rawValue) style=\(s.alertStyle.rawValue)")
+            }
+        }
         CalAlerts.start()
 
         // Developer aid: BESIDE_SNAPSHOT_DIR=/some/dir renders the settings popover and the tab bar to PNGs there, then exits
@@ -1328,6 +1333,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         // Developer aid: BESIDE_IMPORT_RENAL=/path/to/book.pdf runs the Renal Drug Handbook import headless, prints the result, exits.
         if let pdf = ProcessInfo.processInfo.environment["BESIDE_IMPORT_RENAL"] {
             DispatchQueue.global().async { print(Refs.importRenal(URL(fileURLWithPath: pdf))); exit(0) }
+            return
+        }
+        // Developer aid: BESIDE_TEST_NOTIFY=1 posts one test banner through the same path as Telegram messages, prints whether macOS took it, exits.
+        if ProcessInfo.processInfo.environment["BESIDE_TEST_NOTIFY"] != nil {
+            un.getNotificationSettings { s in
+                print("authorization:", s.authorizationStatus.rawValue, "(2 = allowed) | alert style:", s.alertStyle.rawValue, "(0 none, 1 banner, 2 alert)")
+                let c = UNMutableNotificationContent(); c.title = "BeSide test"; c.body = "If you can see this, Telegram banners can show too."; c.sound = .default
+                c.threadIdentifier = "telegram"
+                un.add(UNNotificationRequest(identifier: "test-" + UUID().uuidString, content: c, trigger: nil)) { err in
+                    print(err.map { "add failed: \($0)" } ?? "posted")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        un.getDeliveredNotifications { ns in print("delivered now:", ns.filter { $0.request.identifier.hasPrefix("test-") }.count); exit(0) }
+                    }
+                }
+            }
             return
         }
         // Developer aid: BESIDE_TEST_ALERTS=1 prints the alerts made from made-up events (no calendar access needed), exits.
@@ -2339,7 +2359,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         c.sound = .default
         c.userInfo = info
         if let t = thread { c.threadIdentifier = t } // grouped per chat / per source in Notification Center
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id ?? UUID().uuidString, content: c, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id ?? UUID().uuidString, content: c, trigger: nil)) { err in
+            if let err = err { NSLog("BeSide: notification failed: \(err)") }
+        }
     }
 
     func scheduleFileReminder(id: String, at: Double, title: String, body: String) {
@@ -2377,6 +2399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             return
         }
         guard message.name == "notify", let d = message.body as? [String: Any] else { return }
+        NSLog("BeSide: Telegram Web sent a notification (on=\(Prefs.tgNotify), panel focused=\(visible && panel.isKeyWindow && Prefs.mode == .telegram))")
         lastShimAt = Date()
         if !Prefs.tgNotify { return }
         if visible && panel.isKeyWindow && Prefs.mode == .telegram { return }

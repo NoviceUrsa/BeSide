@@ -165,7 +165,7 @@ The `raycast/` folder is a Raycast extension with four commands: **Search Calcul
 ## Install
 
 ### Option 1: download the app
-1. Download **BeSide-2.1.dmg** from the [latest release](https://github.com/NoviceUrsa/BeSide/releases/latest).
+1. Download **BeSide-2.2.dmg** from the [latest release](https://github.com/NoviceUrsa/BeSide/releases/latest).
 2. Open the .dmg and drag **BeSide** into **Applications**.
 3. Open BeSide from Applications. Look for its icon in the menu bar.
 
